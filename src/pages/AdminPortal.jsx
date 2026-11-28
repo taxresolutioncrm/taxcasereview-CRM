@@ -126,14 +126,19 @@ let platformOfficeRowsCache = null
 let platformOfficeRowsCacheAt = 0
 let platformOfficeRowsInflight = null
 const PLATFORM_OFFICE_CACHE_MS = 20000
+const PLATFORM_BATCH_BUDGET_MS = 12000
+const platformMetricsRequests = new Map()
+function requestPlatformMetricsBatch(products) {
+  const key = [...new Set(products)].sort().join(',')
+  if (platformMetricsRequests.has(key)) return platformMetricsRequests.get(key)
+  const request = Promise.resolve(supabase.functions.invoke('hub-proxy', {body:{action:'metrics_batch',products:[...new Set(products)]}}))
+    .finally(() => platformMetricsRequests.delete(key))
+  platformMetricsRequests.set(key, request)
+  return request
+}
 
-async function loadPlatformOfficeRowsFresh() {
-  const [
-    { data: taxresRows, error: taxresError },
-    { data: registryData, error: registryError },
-    { data: billingData, error: billingError },
-    { data: productRows, error: productError },
-  ] = await Promise.all([
+function fetchPlatformOfficeDirectory() {
+  return Promise.all([
     supabase.rpc('admin_tenant_overview'),
     supabase.rpc('admin_romylabs_office_registry'),
     supabase.rpc('admin_romylabs_billing_totals'),
@@ -141,6 +146,15 @@ async function loadPlatformOfficeRowsFresh() {
       .select('product_id,name,accent_color,app_url,lifecycle,active,sort_order')
       .eq('active', true),
   ])
+}
+
+async function loadPlatformOfficeRowsFresh({ directoryOnly = false, directoryPromise = null } = {}) {
+  const [
+    { data: taxresRows, error: taxresError },
+    { data: registryData, error: registryError },
+    { data: billingData, error: billingError },
+    { data: productRows, error: productError },
+  ] = await (directoryPromise || fetchPlatformOfficeDirectory())
   if (taxresError) throw taxresError
   if (billingError) throw billingError
   if (productError) throw productError
@@ -190,26 +204,27 @@ async function loadPlatformOfficeRowsFresh() {
   // romylabs_products. Its authenticated hub feed must still be included.
   // Treat the existing registry as display metadata, never read Nashville tables.
   externalProductConfigs.nashville ||= EXTERNAL_OFFICE_PRODUCTS.nashville
-  const productKeys = Object.keys(externalProductConfigs)
+  const productKeys = Object.keys(externalProductConfigs).filter(key => key === 'nashville' || ['live','available'].includes(String((productRows || []).find(p => p.product_id === key)?.lifecycle || '').toLowerCase()))
 
   // One authenticated hub call fetches all products concurrently server-side.
   // If the batch path is unavailable for any reason, fall back to the existing
   // per-product parallel calls so reporting behavior never depends on batching.
-  const requestedProducts = [...taxResTenantFeeds.map(feed => feed.key), ...productKeys]
+  const requestedProducts = ['taxres_crm', ...taxResTenantFeeds.map(feed => feed.key), ...productKeys]
   const metricsTimeout = (promise, label, ms = 4000) => Promise.race([
     promise,
     new Promise((_, reject) => setTimeout(() => reject(new Error(label + ' timed out after ' + ms + 'ms')), ms)),
   ])
 
+  let tenantFeedResults = []
+  let results = []
+  if (!directoryOnly) {
   let batchData = null
   let batchError = null
   let batchTimedOut = false
   try {
     const response = await metricsTimeout(
-      supabase.functions.invoke('hub-proxy', {
-        body:{ action:'metrics_batch', products:requestedProducts },
-      }),
-      'hub metrics batch',
+      requestPlatformMetricsBatch(requestedProducts),
+      'hub metrics batch', PLATFORM_BATCH_BUDGET_MS,
     )
     batchData = response.data
     batchError = response.error
@@ -218,8 +233,6 @@ async function loadPlatformOfficeRowsFresh() {
     batchTimedOut = /timed out/i.test(String(error?.message || error))
   }
 
-  let tenantFeedResults
-  let results
   if (!batchError && batchData?.ok && batchData?.results) {
     tenantFeedResults = taxResTenantFeeds.map(feed => {
       const item = batchData.results[feed.key] || {}
@@ -282,10 +295,14 @@ async function loadPlatformOfficeRowsFresh() {
     results = results.map(item => byKey.has(item.productKey) ? { ...item, ...byKey.get(item.productKey) } : item)
   }
 
+  } else {
+    warnings.push('Live CRM metrics are being refreshed; directory and billing data only.')
+  }
+
   // The platform metrics cache exposes when an external CRM last supplied
   // trustworthy source data. A stale stored zero must never look like a fresh
   // measurement merely because the Admin Portal loaded today.
-  const {data:metricsCacheRows,error:metricsCacheError}=await supabase
+  const {data:metricsCacheRows,error:metricsCacheError}=directoryOnly ? {data:[],error:null} : await supabase
     .from('romylabs_metrics_cache').select('product_key,updated_at')
   const metricSyncByProduct=new Map((metricsCacheRows||[]).map(row=>[String(row.product_key),row.updated_at]))
   const isMetricCacheStale=key=>{
@@ -651,14 +668,14 @@ async function loadPlatformOfficeRowsFresh() {
   return { rows, warnings:[...new Set(warnings)], externalMetrics }
 }
 
-async function loadPlatformOfficeRows(forceRefresh = false) {
+async function loadPlatformOfficeRows(forceRefresh = false, directoryPromise = null) {
   const now = Date.now()
   if (!forceRefresh && platformOfficeRowsCache && now - platformOfficeRowsCacheAt < PLATFORM_OFFICE_CACHE_MS) {
     return platformOfficeRowsCache
   }
   if (platformOfficeRowsInflight) return platformOfficeRowsInflight
 
-  platformOfficeRowsInflight = loadPlatformOfficeRowsFresh()
+  platformOfficeRowsInflight = loadPlatformOfficeRowsFresh({directoryPromise})
     .then(result => {
       platformOfficeRowsCache = result
       platformOfficeRowsCacheAt = Date.now()
@@ -1173,6 +1190,7 @@ function AdminDialer() {
 // ── Overview ─────────────────────────────────────────────────────────────────
 function Overview() {
   const [stats, setStats] = useState(null)
+  const [initialMetricsPending, setInitialMetricsPending] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [metricsWarnings, setMetricsWarnings] = useState([])
   const [refreshingMetrics, setRefreshingMetrics] = useState(false)
@@ -1189,7 +1207,14 @@ function Overview() {
     let cancelled=false
     ;(async()=>{
       try {
-        const { rows, warnings, externalMetrics: productMetrics } = await loadPlatformOfficeRows()
+        const directoryPromise = !platformOfficeRowsCache ? fetchPlatformOfficeDirectory() : null
+        if (directoryPromise) {
+          const directory = await loadPlatformOfficeRowsFresh({directoryOnly:true,directoryPromise})
+          if (cancelled) return
+          setStats(directory.rows)
+          setMetricsWarnings(directory.warnings)
+        }
+        const { rows, warnings, externalMetrics: productMetrics } = await loadPlatformOfficeRows(false,directoryPromise)
         if(cancelled) return
         setStats(rows)
         setExternalMetrics(productMetrics)
@@ -1199,17 +1224,18 @@ function Overview() {
         setLoadError('')
       } catch(error) {
         if(cancelled) return
-        setStats([])
-        setMetricsWarnings([])
-        setExternalMetrics({ active_staff:0, active_clients:0, active_leads:0, storage_bytes:0 })
+        setStats(current => current || [])
+        setMetricsWarnings(current => [...current.filter(w => !w.startsWith('Live CRM metrics are being refreshed')), 'Live CRM metrics unavailable: ' + (error?.message || 'refresh failed')])
         setLoadError(error?.message || 'Unable to load platform offices')
+      } finally {
+        if (!cancelled) setInitialMetricsPending(false)
       }
     })()
     return()=>{cancelled=true}
   }, [user])
 
   const refreshAllMetrics = async () => {
-    if (refreshingMetrics) return
+    if (refreshingMetrics || initialMetricsPending) return
     setRefreshingMetrics(true)
     setRefreshError('')
     try {
@@ -1468,9 +1494,9 @@ function Overview() {
   const KPI = [
     { label:'Monthly Recurring', val: `$${totalMRR.toLocaleString('en-US',{maximumFractionDigits:0})}`, sub:'MRR', color:'#10b981' },
     { label:'Active Offices',    val: activeOff, sub:`${operatingStats.length} total`, color:'#6366f1' },
-    { label:'Total Seats',       val: totalSeats, sub:'across all firms', color:'#f59e0b' },
-    { label:'Total Clients',     val: totalClients.toLocaleString(), sub:`${totalLeads} leads`, color:'#0ea5e9' },
-    { label:'Storage Used',      val: fmtBytes(totalStorage), sub:'documents', color:'#8b5cf6' },
+    { label:'Total Seats',       val: initialMetricsPending ? '…' : totalSeats, sub:'across all firms', color:'#f59e0b' },
+    { label:'Total Clients',     val: initialMetricsPending ? '…' : totalClients.toLocaleString(), sub:initialMetricsPending ? 'Refreshing CRM metrics' : `${totalLeads} leads`, color:'#0ea5e9' },
+    { label:'Storage Used',      val: initialMetricsPending ? '…' : fmtBytes(totalStorage), sub:'documents', color:'#8b5cf6' },
     { label:'Total Collected',    val: `$${totalCollected.toLocaleString('en-US',{maximumFractionDigits:0})}`, sub:`${totalTx.toLocaleString()} transactions`, color:'#10b981' },
   ]
 
@@ -1491,7 +1517,7 @@ function Overview() {
           <div key={k.label} style={{ ...S.card, padding:'20px 18px' }}>
             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, marginBottom:8 }}>
               <div style={{ fontSize:10, fontWeight:700, color:'#475569', textTransform:'uppercase', letterSpacing:'.06em' }}>{k.label}</div>
-              {k.label === 'Storage Used' && <button type="button" onClick={refreshAllMetrics} disabled={refreshingMetrics || stats===null} title="Refresh all CRM metrics now" aria-label="Refresh all CRM metrics" style={{ border:'1px solid rgba(139,92,246,.3)', background:'rgba(139,92,246,.08)', color:'#c4b5fd', borderRadius:7, padding:'4px 7px', fontSize:11, cursor:refreshingMetrics?'wait':'pointer', opacity:refreshingMetrics?.6:1 }}>{refreshingMetrics ? 'Refreshing…' : '↻ Refresh'}</button>}
+              {k.label === 'Storage Used' && <button type="button" onClick={refreshAllMetrics} disabled={refreshingMetrics || initialMetricsPending || stats===null} title="Refresh all CRM metrics now" aria-label="Refresh all CRM metrics" style={{ border:'1px solid rgba(139,92,246,.3)', background:'rgba(139,92,246,.08)', color:'#c4b5fd', borderRadius:7, padding:'4px 7px', fontSize:11, cursor:refreshingMetrics?'wait':'pointer', opacity:refreshingMetrics?.6:1 }}>{refreshingMetrics ? 'Refreshing…' : '↻ Refresh'}</button>}
             </div>
             <div style={{ fontSize:28, fontWeight:900, color:k.color, lineHeight:1 }}>{stats===null?'…':k.val}</div>
             <div style={{ fontSize:11, color:'#475569', marginTop:4 }}>{k.sub}</div>
@@ -5601,7 +5627,9 @@ function CommandCenter() {
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = searchParams.get('tab') || 'overview'
   const setTab = (key) => setSearchParams({ tab: key }, { replace: false })
-  const [data, setData] = useState(null)
+  const [commandData, setData] = useState(null)
+  const [commandRetry, setCommandRetry] = useState(0)
+  const data = commandData || { greeting:new Date().getHours()<12?'Good morning':new Date().getHours()<17?'Good afternoon':'Good evening', todayDate:new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}) }
   const [crmProduct, setCrmProduct] = useState('taxres_crm')
   const [crmAccount, setCrmAccount] = useState('all')
   const [crmRemoteData, setCrmRemoteData] = useState(null)
@@ -5788,7 +5816,7 @@ function CommandCenter() {
       }
     }
     load()
-  }, [])
+  }, [commandRetry])
 
   // ── Reporting registry — dynamic product list from romylabs_products ──
   React.useEffect(() => {
@@ -5845,23 +5873,14 @@ function CommandCenter() {
     let cancelled = false
     ;(async () => {
       try {
-        const refreshed = await supabase.auth.refreshSession()
-        const activeSession = refreshed?.data?.session || (await supabase.auth.getSession())?.data?.session
-        const token = activeSession?.access_token
-        if (!token) throw new Error('Admin session unavailable')
-        const res = await fetch('https://mpxgxfqdbquzkrvvejkh.supabase.co/functions/v1/hub-proxy', {
-          method:'POST',
-          headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
-          body:JSON.stringify({action:'metrics_batch',products:keys}),
-        })
-        const body = await res.json().catch(() => ({}))
-        if (!res.ok || body?.ok === false) throw new Error(body?.error || `Metrics batch failed (${res.status})`)
+        const {data:body,error} = await requestPlatformMetricsBatch([...keys,'tax_case_review','demo','nashville'])
+        if (error || !body?.ok) throw new Error(error?.message || body?.error || 'Metrics batch failed')
         const checkedAt = new Date().toISOString()
         const next = {}
         for (const key of keys) {
           const item = body?.results?.[key]
-          const ok = !!item && !item.error && Number(item.status||0)>=200 && Number(item.status||0)<300 && item.data?.ok !== false
-          next[key] = ok ? {status:'connected',checkedAt,error:null} : {status:'partial',checkedAt,error:item?.error || item?.data?.error || 'Metrics endpoint unavailable'}
+          const ok = !!item && !item.error && Number(item.status||0)>=200 && Number(item.status||0)<300 && item.data?.ok !== false && !!item.data && !item.stale
+          next[key] = ok ? {status:'connected',checkedAt,error:null} : {status:'partial',checkedAt,error:item?.error || item?.data?.error || (item?.stale ? 'Cached metrics; live endpoint unavailable' : 'Metrics endpoint unavailable')}
         }
         if (!cancelled) { setPortfolioCrmStatus(next); setPortfolioCrmCheckedAt(checkedAt) }
       } catch (e) {
@@ -6416,18 +6435,18 @@ function CommandCenter() {
     if (tab==='marketing' && ga4EnabledProducts.includes(marketingProduct)) loadGA4()
   }, [tab, marketingProduct, ga4EnabledProducts])
 
-  if (loadError) return (
+  if (loadError && tab !== 'overview') return (
     <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'80vh' }}>
       <div style={{ textAlign:'center', maxWidth:500 }}>
         <div style={{ fontSize:32, marginBottom:12 }}>⚠️</div>
         <div style={{ fontSize:16, color:'#ef4444', fontWeight:700, marginBottom:8 }}>Command Center failed to load</div>
         <div style={{ fontSize:12, color:'#475569', fontFamily:'monospace', background:'rgba(0,0,0,.3)', padding:12, borderRadius:8, textAlign:'left', wordBreak:'break-all' }}>{loadError}</div>
-        <button onClick={() => { setLoadError(null); setData(null); }} style={{ ...S.btn('primary'), marginTop:16 }}>Retry</button>
+        <button onClick={() => { setLoadError(null); setData(null); setCommandRetry(n=>n+1); }} style={{ ...S.btn('primary'), marginTop:16 }}>Retry</button>
       </div>
     </div>
   )
 
-  if (!data) return (
+  if (!commandData && tab !== 'overview') return (
     <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'80vh' }}>
       <div style={{ textAlign:'center' }}>
         <div style={{ fontSize:32, marginBottom:12 }}>⚡</div>
@@ -6489,6 +6508,7 @@ function CommandCenter() {
 
         {/* ═══ OVERVIEW TAB — RomyLabs Portfolio Level ═══ */}
         {tab==='overview' && (<>
+          {loadError && <div role="status" style={{color:'#fbbf24',marginBottom:12}}>Some Command Center details are unavailable. <button onClick={()=>{setLoadError(null);setCommandRetry(n=>n+1)}} style={S.btn('ghost')}>Retry</button></div>}
 
           {/* ── Portfolio Scorecard ───────────────────────────────────────── */}
           {(() => {
@@ -6714,7 +6734,7 @@ function CommandCenter() {
             <div style={CC.card({padding:'22px 24px'})}>
               <div style={CC.sectionLabel}>Romy's schedule today</div>
               <div style={{ fontSize:9, color:'#334155', marginBottom:10 }}>RomyLabs platform calendar — all products</div>
-              {data.todaySchedule.length===0
+              {!commandData ? <div style={{color:'#64748b'}}>Schedule {loadError?'unavailable':'loading…'}</div> : data.todaySchedule.length===0
                 ? <div style={{ fontSize:13, color:'#475569' }}>Nothing on the calendar today.</div>
                 : data.todaySchedule.map((e,i) => (
                 <div key={i} style={{ display:'flex', gap:12, padding:'9px 0',
