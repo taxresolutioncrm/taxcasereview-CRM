@@ -131,3 +131,15 @@ SET search_path=pg_catalog,public,app_private,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION public.shared_my_task_count() FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.shared_my_task_count() TO authenticated;
+
+
+CREATE OR REPLACE FUNCTION public.shared_task_can_enter()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,public,app_private,pg_temp AS $$
+ SELECT (SELECT auth.uid()) IS NOT NULL AND
+ (SELECT public.current_tenant_id()) IS NOT NULL AND (
+ app_private.shared_is_office_leadership() OR
+ (SELECT public.current_employee_permission('perm_clients'))>=1);
+$$;
+REVOKE ALL ON FUNCTION public.shared_task_can_enter() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.shared_task_can_enter() TO authenticated;
