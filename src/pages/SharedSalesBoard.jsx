@@ -26,7 +26,7 @@ export default function SharedSalesBoard(){
  const [full,setFull]=useState(false),[updated,setUpdated]=useState(null)
  useEffect(()=>{
   let active=true
-  supabase.rpc('shared_sales_can_access').then(({data,error})=>{if(active)setAllowed(!error&&data===true)})
+  supabase.rpc('shared_sales_has_access',{p_permission:'board_view'}).then(({data,error})=>{if(active)setAllowed(!error&&data===true)})
    .catch(()=>{if(active)setAllowed(false)})
   return()=>{active=false}
  },[])
@@ -43,6 +43,7 @@ export default function SharedSalesBoard(){
    ])
    if(b.error||l.error||c.error||r.error)throw new Error(b.error?.message||l.error?.message||c.error?.message||r.error?.message)
    if(b.data?.source!=='verified_sales_payment_ledger'||b.data?.banked_date_source!=='merchant_funded_date')throw new Error('Financial source failed verification')
+   if(!Array.isArray(d)||!Array.isArray(i))throw new Error('Sales record read failed; totals unavailable')
    setRecorded({deals:d.filter(x=>!x.voided),installments:i});setBoard(b.data);setLeaderboard(l.data);setContracts(c.data);setReview(r.data)
    setStatus('ready');setError('');setUpdated(new Date())
   }catch(e){setStatus('stale');setError(e.message||'Unverified financial data')}
@@ -106,7 +107,7 @@ export default function SharedSalesBoard(){
  }
  return <div className="ssc-tv" id="nash-sales-tv" style={{minHeight:'100vh',boxSizing:'border-box',padding:full?34:22,background:'#071b30',color:'#f3f7ff',fontFamily:'system-ui,sans-serif'}}>
   <header style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:14,marginBottom:20}}>
-   <div><div style={{letterSpacing:2,color:'#87aecf',fontSize:11,fontWeight:800}}>OFFICE TAX SOLUTIONS · PRIVATE</div>
+   <div><div style={{letterSpacing:2,color:'#87aecf',fontSize:11,fontWeight:800}}>PRIVATE SALES PERFORMANCE</div>
     <h1 style={{fontSize:full?37:28,margin:'8px 0'}}>Live Sales & Performance Board</h1>
     <div style={{color:'#b0c7db',fontSize:13}}>Contracts signed, scheduled installments and confirmed bank deposits are separate metrics</div></div>
    <div className="ssc-tv-controls" style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:8}}>
@@ -119,7 +120,7 @@ export default function SharedSalesBoard(){
   </header>
   <div className="ssc-board-status" role="status" style={{color:complete?'#79ecae':'#f2bd65',fontWeight:750,marginBottom:14}}>
    {complete?'● VERIFIED & RECONCILED · auto-refresh every 15 seconds':ready?'● RECONCILIATION REQUIRED · recorded sales include drafts; banked totals include verified linked funds only':'● LOADING / UNAVAILABLE · financial data not current'}
-   {updated&&' · '+updated.toLocaleTimeString('en-US',{timeZone:'America/New_York'})+' CT'}
+   {updated&&' · '+updated.toLocaleTimeString('en-US',{timeZone:'America/New_York'})+' ET'}
   </div>
   {error&&<div role="alert" style={{padding:13,background:'#702e38',borderRadius:8,marginBottom:12}}>Financial refresh failed: {error}. Unverified figures are hidden.</div>}
   {ready&&Number(review?.unresolved_reversals)>0&&<div role="status" style={{background:'#3b3221',padding:11,borderRadius:8,marginBottom:14}}>
