@@ -43,8 +43,10 @@ DECLARE v_tenant uuid:=public.current_tenant_id();v_actor uuid:=auth.uid();
  v_lead boolean:=app_private.shared_is_office_leadership();
  v_label text;
 BEGIN
- IF current_user IN ('postgres','service_role') THEN
-   -- Trusted backend processing preserves workflow-generated records.
+ IF coalesce((SELECT auth.jwt())->>'role','')='service_role' THEN
+   -- Only signed service-role requests may preserve workflow-generated records.
+   -- SECURITY DEFINER's current_user is always the function owner and is NOT a
+   -- reliable way to identify the authenticated caller.
    RETURN NEW;
  END IF;
  IF v_actor IS NULL OR v_tenant IS NULL OR NEW.tenant_id IS DISTINCT FROM v_tenant
