@@ -3,69 +3,14 @@ import {useCallback,useEffect,useMemo,useState} from 'react'
 import {useNavigate} from 'react-router-dom'
 import {supabase} from '../lib/supabase'
 
-// Only Office's explicitly allowlisted users may access the server-backed sales tables.
-// Every mutation is checked again by PostgreSQL RLS / write guards, not by UI hiding.
+// Sales access is granted per employee and office; server ACL/RLS is authoritative.
+import {parseOfficeSalesWorkbook} from '../lib/sharedSalesWorkbook'
 const money = value => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(value||0))
-const clean = v => String(v?.result??v?.text??v??'').trim()
-const number = v => {
-  const n=Number(typeof v==='object'&&v!==null&&'result' in v?v.result:v)
-  return Number.isFinite(n)?n:0
-}
-const dateString = v => {
-  if(v instanceof Date&&!Number.isNaN(v.valueOf()))return v.toISOString().slice(0,10)
-  if(typeof v==='number'&&Number.isFinite(v))return new Date(Math.round((v-25569)*86400000)).toISOString().slice(0,10)
-  const text=clean(v)
-  if(/^\d{4}-\d{2}-\d{2}$/.test(text))return text
-  if(!text)return ''
-  const d=new Date(text)
-  return Number.isNaN(d.valueOf())?'':d.toISOString().slice(0,10)
-}
-const cell=(row,n)=>row.getCell(n)?.value
-
-async function parseOfficeWorkbook(file){
-  if(!/\.xlsx$/i.test(file?.name||''))throw new Error('Select office Excel .xlsx workbook')
-  const {default:ExcelJS}=await import('exceljs')
-  const book=new ExcelJS.Workbook()
-  await book.xlsx.load(await file.arrayBuffer())
-  const sheet=book.getWorksheet('Clients')
-  if(!sheet||clean(cell(sheet.getRow(4),1))!=='Client ID')throw new Error('Expected the Clients worksheet from the office workbook')
-  const deals=[],seen=new Set(),issues=[]
-  for(let rowNumber=5;rowNumber<=sheet.rowCount;rowNumber++){
-    const row=sheet.getRow(rowNumber)
-    const legacy_id=clean(cell(row,1)),client_name=clean(cell(row,2))
-    if(!legacy_id&&!client_name)continue
-    if(!/^C-\d{4,8}$/.test(legacy_id)||!client_name){issues.push('Row '+rowNumber+': missing client/deal ID');continue}
-    if(seen.has(legacy_id)){issues.push('Duplicate deal '+legacy_id);continue}
-    seen.add(legacy_id)
-    const installments=[]
-    for(let i=0;i<12;i++){
-      const rawAmount=cell(row,12+i*2)
-      if(rawAmount===null||rawAmount===undefined||clean(rawAmount)==='')continue
-      const amount=number(rawAmount),due_on=dateString(cell(row,11+i*2))
-      if(!due_on||!Number.isFinite(amount)||amount===0){issues.push(legacy_id+': installment '+(i+1)+' lacks a valid date or amount');continue}
-      installments.push({due_on,amount})
-    }
-    deals.push({
-      legacy_id,client_name,opener:clean(cell(row,3)),closer:clean(cell(row,4)),
-      contract_total:number(cell(row,8)),tbd_amount:number(cell(row,9)),
-      notes:clean(cell(row,35)).slice(0,3000),installments
-    })
-  }
-  if(issues.length)throw new Error(issues.slice(0,5).join('; ')+(issues.length>5?' and '+(issues.length-5)+' more errors':''))
-  if(!deals.length||deals.length>200)throw new Error('Unexpected count of workbook deals')
-  const total=deals.reduce((a,d)=>a+d.contract_total,0)
-  const scheduled=deals.reduce((a,d)=>a+d.installments.reduce((v,p)=>v+p.amount,0),0)
-  const tbd=deals.reduce((a,d)=>a+d.tbd_amount,0)
-  const mismatches=deals.filter(d=>Math.abs(d.contract_total-d.tbd_amount-d.installments.reduce((v,p)=>v+p.amount,0))>0.005)
-  return {deals,summary:{deals:deals.length,contract:total,scheduled,tbd,difference:total-scheduled-tbd,
-    mismatches:mismatches.map(d=>({id:d.legacy_id,difference:d.contract_total-d.tbd_amount-d.installments.reduce((v,p)=>v+p.amount,0)})),
-    negative_adjustments:deals.flatMap(d=>d.installments).filter(i=>i.amount<0).length,
-    zero_or_negative_contracts:deals.filter(d=>d.contract_total<=0).map(d=>d.legacy_id)}}
-}
+const parseOfficeWorkbook = parseOfficeSalesWorkbook
 
 export default function SharedSalesDeals(){
   const navigate=useNavigate()
-  const [allowed,setAllowed]=useState(null),[deals,setDeals]=useState([]),[installments,setInstallments]=useState([]),[auditRows,setAuditRows]=useState([])
+  const [allowed,setAllowed]=useState(null),[rights,setRights]=useState({}),[deals,setDeals]=useState([]),[installments,setInstallments]=useState([]),[auditRows,setAuditRows]=useState([])
   const [selectedId,setSelectedId]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('')
   const [busy,setBusy]=useState(false),[preview,setPreview]=useState(null)
   const [reconciliation,setReconciliation]=useState(null),[clientQuery,setClientQuery]=useState('')
@@ -83,9 +28,10 @@ export default function SharedSalesDeals(){
   const [editingInstallment,setEditingInstallment]=useState(null)
   const [people,setPeople]=useState([])
   const [editingPerson,setEditingPerson]=useState(null)
+  const [pendingRemoval,setPendingRemoval]=useState(null)
   useEffect(()=>{
     let active=true
-    supabase.rpc('shared_sales_can_access').then(({data,error})=>{if(active)setAllowed(!error&&data===true)})
+    supabase.rpc('shared_sales_my_access').then(({data,error})=>{if(active){setAllowed(!error&&data?.deals_view===true);setRights(!error&&data?data:{})}})
       .catch(()=>{if(active)setAllowed(false)})
     return()=>{active=false}
   },[])
@@ -126,7 +72,7 @@ export default function SharedSalesDeals(){
     finally{setBusy(false)}
   }
   async function importWorkbook(){
-    if(!preview)return
+    if(!preview||!rights.import_drafts||!rights.deals_edit){setError('Office Sales import permission required');return}
     await action(async()=>{
       const result=fail(await supabase.rpc('shared_sales_import_drafts',{p_deals:preview.deals}))
       setPreview(null)
@@ -153,10 +99,11 @@ export default function SharedSalesDeals(){
       'Verified payments loaded; select the exact transaction before allocating.')
   }
   async function createDeal(){
+    if(!rights.deals_edit)throw new Error('Deal creation permission required')
     if(!newClient||!newName||!Number.isFinite(Number(newTotal))||Number(newTotal)<=0)throw new Error('Choose a verified client and positive contract amount')
     await action(async()=>{
       const result=fail(await supabase.from('shared_sales_deals').insert({
-        client_id:newClient.client_id,client_name:newClient.client_name,
+        client_id:newClient.client_id,client_name:newClient.client_name,deal_name:newName.trim(),
         opener:newOpener.trim(),closer:newCloser.trim(),contract_total:Number(newTotal),reviewed:false
       }).select('id').single())
       setSelectedId(result.id);setDealFilter('all');setDealSearch('');setSignedOn('');setPayments([]);setEditingDeal(null);setEditingInstallment(null);setShowNewDeal(false);setClientMatches([]);setClientQuery('');setSearchedClients(false)
@@ -226,8 +173,9 @@ export default function SharedSalesDeals(){
     },'Installment corrected and logged')
   }
   async function removeInstallment(item){
-    if(!selected||selected.reviewed)return
-    if(!window.confirm('Remove this installment from the draft? The deletion will be logged.'))return
+    if(!selected||selected.reviewed||!rights.deals_edit)return
+    setPendingRemoval(item)
+    return
     await action(async()=>{
       fail(await supabase.from('shared_sales_installments').delete()
         .eq('id',item.id).eq('deal_id',selected.id).select('id').single())
@@ -235,7 +183,7 @@ export default function SharedSalesDeals(){
     },'Draft installment removed and audited')
   }
   async function savePersonEdit(){
-    if(!editingPerson)return
+    if(!editingPerson||!rights.people_manage)return
     if(!editingPerson.name.trim()){setError('Sales person name is required');return}
     await action(async()=>{
       fail(await supabase.from('shared_sales_people').update({
@@ -247,6 +195,7 @@ export default function SharedSalesDeals(){
     },'Sales team roster changes saved and audited')
   }
   async function allocatePayment(){
+    if(!rights.allocate_payments)throw new Error('Payment allocation permission required')
     if(!selected||!allocationInstallment||!paymentId||Number(allocationAmount)<=0)throw new Error('Select an installment, funded payment and amount')
     await action(async()=>{
       fail(await supabase.from('shared_sales_allocations').insert({
@@ -255,11 +204,31 @@ export default function SharedSalesDeals(){
       await findPayments()
     },'Exact funded payment linked to installment; scoreboard will update.')
   }
+  async function confirmInstallmentRemoval(){
+    const item=pendingRemoval
+    if(!item||!selected||selected.reviewed||busy||!rights.deals_edit)return
+    await action(async()=>{
+      fail(await supabase.from('shared_sales_installments').delete()
+        .eq('id',item.id).eq('deal_id',selected.id).select('id').single())
+      setEditingInstallment(null)
+      setPendingRemoval(null)
+    },'Draft installment removed and audited')
+  }
   if(allowed===null)return <div style={{padding:25}}>Verifying private Sales Team access…</div>
   if(!allowed)return <div role="alert" style={{padding:25}}>Access restricted to approved Office Sales Team accounts and the verified platform owner.</div>
   const input={padding:'8px 10px',border:'1px solid var(--b1)',borderRadius:7,background:'var(--s2)',color:'var(--tx)'}
   const btn={padding:'9px 14px',borderRadius:8,cursor:busy?'wait':'pointer',border:'1px solid var(--b1)',background:'var(--s2)',color:'var(--tx)'}
   return <div className="ssc-page ssc-deals" style={{padding:24,maxWidth:1320,color:'var(--tx)'}}>
+    {pendingRemoval&&<div className="modal-bg open">
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Confirm installment removal" style={{width:'min(440px,94vw)'}}>
+        <div className="mh"><span className="mt">Delete draft installment?</span></div>
+        <p>This removes a scheduled installment and preserves its audit history. Allocated payments cannot be deleted.</p>
+        <div style={{display:'flex',gap:10,justifyContent:'flex-end',flexWrap:'wrap'}}>
+          <button className="btn sec" type="button" onClick={()=>setPendingRemoval(null)} disabled={busy}>Cancel</button>
+          <button className="btn del" type="button" onClick={confirmInstallmentRemoval} disabled={busy}>Delete installment</button>
+        </div>
+      </div>
+    </div>
     <div className="ssc-hero" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:14,flexWrap:'wrap'}}>
       <div><h1 style={{margin:0}}>Sales Deal Reconciliation</h1>
       <p style={{color:'var(--t2)'}}>Private finance workspace. Only reconciled, approved deals can contribute to reported revenue.</p></div>
