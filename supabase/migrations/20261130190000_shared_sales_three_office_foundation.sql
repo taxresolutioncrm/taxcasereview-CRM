@@ -270,7 +270,7 @@ BEGIN
    IF NEW.reviewed THEN RAISE EXCEPTION 'Add and review installments before approval'; END IF;
  ELSE
    NEW.created_by=OLD.created_by;
-   IF OLD.reviewed AND NEW.reviewed AND
+   IF OLD.reviewed AND
     (NEW.client_id,NEW.lead_id,NEW.contract_total,NEW.tbd_amount,
      NEW.signed_on,NEW.opener,NEW.closer,NEW.voided) IS DISTINCT FROM
     (OLD.client_id,OLD.lead_id,OLD.contract_total,OLD.tbd_amount,
