@@ -16,7 +16,7 @@ begin
   if v_tenant is null then raise exception 'Tenant context unavailable'; end if;
 
   select jsonb_build_object(
-    'email', (select count(*) from public.emails e where e.tenant_id=v_tenant and e.deleted_at is null and coalesce(e.is_read,false)=false and coalesce(e.triage,'Inbox') in ('Inbox','Action Needed','Waiting') and (v_platform or lower(coalesce(e.mailbox_owner,''))=v_email)),
+    'email', (select count(*) from public.emails e where e.tenant_id=v_tenant and e.deleted_at is null and coalesce(e.is_read,false)=false and coalesce(e.triage,'Inbox') in ('Inbox','Action Needed','Waiting') and (lower(coalesce(e.mailbox_owner,''))=v_email)),
     'tasks', (select count(*) from public.tasks t where t.tenant_id=v_tenant and coalesce(t.done,false)=false and coalesce(t.deleted,false)=false and (t.created_by=auth.uid() OR t.assigned_to_uid=auth.uid())),
     'leads', (select count(*) from public.leads l where l.tenant_id=v_tenant and l.status='New Lead'),
     'clients', (select count(*) from public.clients c where c.tenant_id=v_tenant and c.deleted_at is null and c.created_at >= now()-interval '7 days'),
