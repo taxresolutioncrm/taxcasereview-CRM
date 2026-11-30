@@ -7,11 +7,11 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path=pg_catalog,public,app_private,pg_temp AS $$
  SELECT (SELECT auth.uid()) IS NOT NULL AND
  p_tenant=(SELECT public.current_tenant_id()) AND
- (SELECT public.current_employee_permission('perm_documents'))>=1
- AND (
+ (
    app_private.shared_is_office_leadership() OR
    coalesce(public._is_platform_admin(),false) OR
-   p_creator=(SELECT auth.uid())
+   ((SELECT public.current_employee_permission('perm_documents'))>=1
+     AND p_creator=(SELECT auth.uid()))
  );
 $$;
 REVOKE ALL ON FUNCTION app_private.shared_esign_visible(uuid,uuid) FROM PUBLIC,anon;
@@ -160,3 +160,21 @@ BEGIN
  FROM public.esign_audit_events a
  WHERE a.esign_id=p_id ORDER BY a.event_at DESC,a.id DESC;
 END$$;
+
+
+DROP POLICY IF EXISTS shared_esign_leadership_read ON public.esigns;
+CREATE POLICY shared_esign_leadership_read ON public.esigns
+FOR SELECT TO authenticated USING (
+ tenant_id=(SELECT public.current_tenant_id())
+ AND app_private.shared_is_office_leadership()
+);
+CREATE OR REPLACE FUNCTION public.shared_esign_can_enter()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,public,app_private,pg_temp AS $$
+ SELECT (SELECT auth.uid()) IS NOT NULL AND
+ (SELECT public.current_tenant_id()) IS NOT NULL AND (
+ app_private.shared_is_office_leadership() OR
+ (SELECT public.current_employee_permission('perm_documents'))>=1);
+$$;
+REVOKE ALL ON FUNCTION public.shared_esign_can_enter() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.shared_esign_can_enter() TO authenticated;
