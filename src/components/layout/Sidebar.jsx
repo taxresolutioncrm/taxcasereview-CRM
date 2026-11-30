@@ -201,6 +201,23 @@ export default function Sidebar() {
     return null
   }
 
+  const [workPermissions, setWorkPermissions] = useState({tasks:false,esign:false})
+  useEffect(()=>{
+    let cancelled=false
+    setWorkPermissions({tasks:false,esign:false})
+    if(!myTenantId||!user?.email)return()=>{cancelled=true}
+    Promise.all([
+      supabase.rpc('shared_task_can_enter'),
+      supabase.rpc('shared_esign_can_enter'),
+    ]).then(([t,e])=>{
+      if(!cancelled)setWorkPermissions({
+        tasks:!t.error&&t.data===true,
+        esign:!e.error&&e.data===true,
+      })
+    }).catch(()=>{if(!cancelled)setWorkPermissions({tasks:false,esign:false})})
+    return()=>{cancelled=true}
+  },[myTenantId,user?.email])
+
   const [salesPermissions, setSalesPermissions] = useState({})
   useEffect(() => {
     let cancelled=false
@@ -261,6 +278,7 @@ export default function Sidebar() {
         .eq('status', 'Signed')
         .not('signed_at', 'is', null)
         .gt('signed_at', seenAt)
+        .eq('created_by', user.id)
       if (!cancelled && !error) setSignedEsign(count || 0)
     }
 
@@ -752,7 +770,11 @@ export default function Sidebar() {
             {isOpen && section.items.map(item => {
               const requiredPlan = item.section && ROUTE_PLAN_MINIMUM[item.section]
               const tierLocked = requiredPlan && !planAtLeast(planTier, requiredPlan)
-              if (item.section && !can('view', item.section) && !tierLocked) return null
+              if (item.path === '/tasks' && !workPermissions.tasks) return null
+              if (item.path === '/esign' && !workPermissions.esign) return null
+              if (item.section && !can('view', item.section) && !tierLocked &&
+                  !(item.path === '/tasks' && workPermissions.tasks) &&
+                  !(item.path === '/esign' && workPermissions.esign)) return null
               if (item.salesRight && salesPermissions[item.salesRight] !== true) return null
               const Icon = item.icon
               return (
