@@ -97,6 +97,7 @@ const SECTIONS = [
       { path: '/ar',        icon: ARIcon,      label: 'Accounts Receivable',   badge: 'ar', section: 'payments' },
       { path: '/transactions', icon: PayIcon,  label: 'Transactions',          section: 'payments' },
       { path: '/timeentry',  icon: ClockIcon,   label: 'Time & Billing',        section: 'payments' },
+      { path: '/book-wip',  icon: BooksIcon,   label: 'Book WIP',              section: 'books' },
       { path: '/books',     icon: BooksIcon,   label: 'Books & Ledger',        section: 'books' },
     ]
   },

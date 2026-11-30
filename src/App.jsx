@@ -218,6 +218,7 @@ const FormaCorp     = lazyWithRecovery('FormaCorp', () => import('./pages/FormaC
 const Fax           = lazyWithRecovery('Fax', () => import('./pages/Fax'))
 const Workflows     = lazyWithRecovery('Workflows', () => import('./pages/Workflows'))
 const TimeEntry     = lazyWithRecovery('TimeEntry', () => import('./pages/TimeEntry'))
+const SharedBookWIP = lazyWithRecovery('SharedBookWIP', () => import('./pages/SharedBookWIP'))
 
 const style = document.createElement('style')
 style.textContent = `@keyframes spin { to { transform: rotate(360deg) } }`
@@ -410,6 +411,7 @@ function Shell() {
             <Route path="/fax"         element={<Guard section="fax"><Fax /></Guard>} />
             <Route path="/workflows"   element={<Guard section="workflows"><Workflows /></Guard>} />
             <Route path="/timeentry"   element={<Guard section="payments"><TimeEntry /></Guard>} />
+            <Route path="/book-wip" element={<Guard section="books"><SharedBookWIP /></Guard>} />
             <Route path="/new-office"  element={<NewOffice />} />
             <Route path="/admin"       element={<AdminConsole />} />
             <Route path="/training"    element={<Training />} />
