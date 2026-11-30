@@ -104,7 +104,8 @@ export default function Tasks() {
     const { data } = await supabase.from('employees')
       .select('access').eq('email',email).eq('tenant_id',tenantId).maybeSingle()
     setIsSuperAdmin(data?.access==='Super Admin')
-    setCanViewTeamTasks(['Super Admin','Admin','Manager'].includes(data?.access))
+    const {data:teamAccess,error:teamError}=await supabase.rpc('shared_task_can_view_team')
+    setCanViewTeamTasks(!teamError && teamAccess===true)
   }
 
   async function load() {

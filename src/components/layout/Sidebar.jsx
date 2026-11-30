@@ -776,6 +776,7 @@ export default function Sidebar() {
                   !(item.path === '/tasks' && workPermissions.tasks) &&
                   !(item.path === '/esign' && workPermissions.esign)) return null
               if (item.salesRight && salesPermissions[item.salesRight] !== true) return null
+              if (item.path === '/sales-board' && salesPermissions.deals_view !== true) return null
               const Icon = item.icon
               return (
                 <Fragment key={item.path}>

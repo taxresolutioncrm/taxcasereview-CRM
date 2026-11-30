@@ -301,12 +301,13 @@ GRANT EXECUTE ON FUNCTION public.shared_sales_booked_new_contracts(date) TO auth
 CREATE OR REPLACE FUNCTION public.shared_sales_commission_preview(p_month date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path=pg_catalog,public,app_private,pg_temp AS $$
-DECLARE v_tenant uuid:=public.current_tenant_id();v_rates record;
+DECLARE v_tenant uuid:=public.current_tenant_id();
+ v_opener_rate numeric:=0;v_closer_rate numeric:=0;v_rates_approved boolean:=false;
  v_openers jsonb;v_closers jsonb;
 BEGIN
  IF NOT app_private.shared_sales_can('commissions_view') THEN
  RAISE EXCEPTION 'Commission Preview access denied';END IF;
- SELECT opener_rate,closer_rate,approved INTO v_rates
+ SELECT opener_rate,closer_rate,approved INTO v_opener_rate,v_closer_rate,v_rates_approved
  FROM public.shared_sales_rates WHERE tenant_id=v_tenant;
  WITH funded AS (
  SELECT d.opener,d.closer,pr.funded_at::date AS dt,a.allocated_amount AS amount
@@ -322,22 +323,22 @@ BEGIN
  )
  SELECT
  coalesce((SELECT jsonb_agg(jsonb_build_object('person',opener,'week_start',week_start,
- 'banked',banked,'commission',banked*coalesce(v_rates.opener_rate,0))
+ 'banked',banked,'commission',banked*coalesce(v_opener_rate,0))
  ORDER BY week_start,opener) FROM (
  SELECT opener,dt-extract(dow from dt)::int AS week_start,sum(amount) AS banked
  FROM funded WHERE btrim(coalesce(opener,''))<>'' GROUP BY opener,week_start
  ) x),'[]'::jsonb),
  coalesce((SELECT jsonb_agg(jsonb_build_object('person',closer,'payout_date',dt+1,
- 'banked',banked,'commission',banked*coalesce(v_rates.closer_rate,0))
+ 'banked',banked,'commission',banked*coalesce(v_closer_rate,0))
  ORDER BY dt,closer) FROM (
  SELECT closer,dt,sum(amount) AS banked
  FROM funded WHERE btrim(coalesce(closer,''))<>'' GROUP BY closer,dt
  ) y),'[]'::jsonb)
  INTO v_openers,v_closers;
  RETURN jsonb_build_object(
- 'status',CASE WHEN coalesce(v_rates.approved,false) THEN 'PREVIEW_APPROVED_RATES' ELSE 'DRAFT_RATES' END,
+ 'status',CASE WHEN coalesce(v_rates_approved,false) THEN 'PREVIEW_APPROVED_RATES' ELSE 'DRAFT_RATES' END,
  'payable',false,'opener_weekly',v_openers,'closer_next_day',v_closers,
- 'opener_rate',coalesce(v_rates.opener_rate,0),'closer_rate',coalesce(v_rates.closer_rate,0),
+ 'opener_rate',coalesce(v_opener_rate,0),'closer_rate',coalesce(v_closer_rate,0),
  'disclaimer','Estimated only; no payroll, transfer, commission approval or payout action');
 END$$;
 REVOKE ALL ON FUNCTION public.shared_sales_commission_preview(date) FROM PUBLIC,anon;

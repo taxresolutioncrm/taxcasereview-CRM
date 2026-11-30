@@ -26,7 +26,13 @@ export default function SharedSalesBoard(){
  const [full,setFull]=useState(false),[updated,setUpdated]=useState(null)
  useEffect(()=>{
   let active=true
-  supabase.rpc('shared_sales_has_access',{p_permission:'board_view'}).then(({data,error})=>{if(active)setAllowed(!error&&data===true)})
+  Promise.all([
+    supabase.rpc('shared_sales_has_access',{p_permission:'board_view'}),
+    supabase.rpc('shared_sales_has_access',{p_permission:'deals_view'}),
+   ]).then(([boardAccess,dealAccess])=>{
+     if(active)setAllowed(!boardAccess.error && boardAccess.data===true &&
+                            !dealAccess.error && dealAccess.data===true)
+   })
    .catch(()=>{if(active)setAllowed(false)})
   return()=>{active=false}
  },[])

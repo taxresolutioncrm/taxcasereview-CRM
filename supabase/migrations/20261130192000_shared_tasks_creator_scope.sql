@@ -143,3 +143,12 @@ SET search_path=pg_catalog,public,app_private,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION public.shared_task_can_enter() FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.shared_task_can_enter() TO authenticated;
+
+
+CREATE OR REPLACE FUNCTION public.shared_task_can_view_team()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,public,app_private,pg_temp AS $$
+ SELECT app_private.shared_is_office_leadership();
+$$;
+REVOKE ALL ON FUNCTION public.shared_task_can_view_team() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.shared_task_can_view_team() TO authenticated;
