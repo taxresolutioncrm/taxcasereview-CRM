@@ -4,7 +4,9 @@ import { formatMoney } from '../lib/money'
 import { exportReportXlsx } from '../lib/reportExcelExport'
 
 const easternDate = date => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
-function dateRange(period) {
+function dateRange(period,customStart='',customEnd='') {
+  if(period==='custom')return {start_on:customStart,end_on:customEnd}
+
   const today = easternDate(new Date())
   const start = new Date(today + 'T12:00:00Z')
   if (period === 'week') start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7))
@@ -16,6 +18,8 @@ const control = { width:'100%',minHeight:42,boxSizing:'border-box',padding:'8px 
 
 export default function BillingProductivity() {
   const [period,setPeriod] = useState('week')
+  const [customStart,setCustomStart] = useState('')
+  const [customEnd,setCustomEnd] = useState('')
   const [search,setSearch] = useState('')
   const [data,setData] = useState([])
   const [loading,setLoading] = useState(true)
@@ -23,18 +27,23 @@ export default function BillingProductivity() {
   const [revision,setRevision] = useState(0)
   const [exporting,setExporting] = useState(false)
   const [exportError,setExportError] = useState('')
+  const validRange = period!=='custom' || (
+    /^\d{4}-\d{2}-\d{2}$/.test(customStart) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(customEnd) &&
+    customStart<=customEnd)
   useEffect(() => {
     let active = true
+    if(!validRange){setData([]);setLoading(false);setError('Enter a valid start and end date');return ()=>{active=false}}
     const fetchReport = async () => {
       setLoading(true); setError('')
-      const result = await supabase.rpc('billing_productivity_report',dateRange(period))
+      const result = await supabase.rpc('billing_productivity_report',dateRange(period,customStart,customEnd))
       if(!active) return
       if(result.error){setError(result.error.message);setData([])} else setData(result.data || [])
       setLoading(false)
     }
     fetchReport()
     return () => {active = false}
-  },[period,revision])
+  },[period,revision,customStart,customEnd,validRange])
   const rows = useMemo(()=>data.filter(r=>String(r.staff_name || '').toLowerCase().includes(search.trim().toLowerCase())),[data,search])
   const totals = useMemo(()=>rows.reduce((a,r)=>({
     entries:a.entries+Number(r.entries||0),hours:a.hours+Number(r.hours||0),
@@ -44,7 +53,7 @@ export default function BillingProductivity() {
     if (loading || error || exporting) return
     setExporting(true); setExportError('')
     try {
-      const range = dateRange(period)
+      const range = dateRange(period,customStart,customEnd)
       const exportRows = rows.map(r => [
         r.work_date, r.staff_name, Number(r.entries || 0), Number(r.hours || 0),
         Number(r.recorded || 0), Number(r.billed || 0),
@@ -71,8 +80,19 @@ export default function BillingProductivity() {
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,230px),1fr))',gap:10,marginBottom:12}}>
       <label style={{fontSize:12,color:'var(--t2)'}}>Employee search<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search employees" style={control}/></label>
       <label style={{fontSize:12,color:'var(--t2)'}}>Reporting period<select value={period} onChange={e=>setPeriod(e.target.value)} style={control}>
-        <option value="day">Today</option><option value="week">This week (Monday–Sunday)</option><option value="month">This month</option>
+        <option value="day">Today</option><option value="week">This week (Monday–Sunday)</option><option value="month">This month</option><option value="custom">Custom dates</option>
       </select></label>
+      {period==='custom'&&<>
+        <label style={{fontSize:12,color:'var(--t2)'}}>From
+          <input type="date" value={customStart} onChange={e=>setCustomStart(e.target.value)} style={control}/>
+        </label>
+        <label style={{fontSize:12,color:'var(--t2)'}}>To
+          <input type="date" value={customEnd} onChange={e=>setCustomEnd(e.target.value)} style={control}/>
+        </label>
+        <button type="button" className="btn sec" onClick={()=>{
+          setCustomStart('');setCustomEnd('');setPeriod('week')
+        }}>Clear Dates</button>
+      </>}
     </div>
     {exportError && <p role="alert" style={{color:'#ef4444'}}>{exportError}</p>}
     {error ? <div role="alert" style={{...card,borderColor:'#ef4444'}}>Could not load Employee Productivity: {error} <button type="button" onClick={()=>setRevision(v=>v+1)}>Retry</button></div> : <>
