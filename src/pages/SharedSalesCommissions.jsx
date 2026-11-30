@@ -16,7 +16,7 @@ export default function SharedSalesCommissions(){
   const [error,setError]=useState('')
   useEffect(()=>{
     let active=true
-    supabase.rpc('shared_sales_can_access').then(({data,error})=>{
+    supabase.rpc('shared_sales_has_access',{p_permission:'commissions_view'}).then(({data,error})=>{
       if(active)setAllowed(!error&&data===true)
     }).catch(()=>{if(active)setAllowed(false)})
     return()=>{active=false}
