@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS public.shared_sales_people (
  sales_role text NOT NULL DEFAULT 'Both' CHECK(sales_role IN ('Opener','Closer','Both','Lead source','Placeholder')),
  status text NOT NULL DEFAULT 'Active' CHECK(status IN ('Active','Inactive')),
  legacy_reference text,
+ start_date date,
+ last_day date,
  notes text,
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now(),

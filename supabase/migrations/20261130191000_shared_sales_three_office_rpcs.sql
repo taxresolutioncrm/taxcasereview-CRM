@@ -133,11 +133,12 @@ BEGIN
    THEN RAISE EXCEPTION 'Negative contract/TBD is not permitted for %',v_legacy; END IF;
    INSERT INTO public.shared_sales_deals
    (tenant_id,legacy_id,client_name,opener,closer,contract_total,tbd_amount,
-    notes,source_label,reviewed,created_by)
+    signed_on,notes,source_label,reviewed,created_by)
    VALUES(v_tenant,v_legacy,v_name,
      left(coalesce(d->>'opener',''),150),left(coalesce(d->>'closer',''),150),
      coalesce((d->>'contract_total')::numeric,0),
-     coalesce((d->>'tbd_amount')::numeric,0),left(coalesce(d->>'notes',''),3000),
+     coalesce((d->>'tbd_amount')::numeric,0),nullif(d->>'signed_on','')::date,
+     left(coalesce(d->>'notes',''),3000),
      'historical_workbook',false,auth.uid())
    RETURNING id INTO v_id;
    v_new=v_new+1;v_sequence=0;
@@ -149,8 +150,10 @@ BEGIN
      END IF;
      v_sequence=v_sequence+1;
      INSERT INTO public.shared_sales_installments
-       (tenant_id,deal_id,installment_number,due_on,amount_due)
-     VALUES(v_tenant,v_id,v_sequence,v_due,v_amount);
+       (tenant_id,deal_id,installment_number,due_on,amount_due,excel_paid_flag)
+     VALUES(v_tenant,v_id,v_sequence,v_due,v_amount,
+       CASE WHEN (i->>'excel_paid_flag') IN ('Yes','No')
+       THEN i->>'excel_paid_flag' ELSE 'Unverified' END);
      v_installments=v_installments+1;
    END LOOP;
  END LOOP;
@@ -339,3 +342,39 @@ BEGIN
 END$$;
 REVOKE ALL ON FUNCTION public.shared_sales_commission_preview(date) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.shared_sales_commission_preview(date) TO authenticated;
+
+
+CREATE OR REPLACE FUNCTION public.shared_sales_my_access()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,public,app_private,pg_temp AS $$
+BEGIN
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+ RETURN jsonb_build_object(
+ 'office_admin',app_private.shared_sales_office_admin(),
+ 'deals_view',app_private.shared_sales_can('deals_view'),
+ 'deals_edit',app_private.shared_sales_can('deals_edit'),
+ 'deals_approve',app_private.shared_sales_can('deals_approve'),
+ 'board_view',app_private.shared_sales_can('board_view'),
+ 'commissions_view',app_private.shared_sales_can('commissions_view'),
+ 'people_manage',app_private.shared_sales_can('people_manage'),
+ 'import_drafts',app_private.shared_sales_can('import_drafts'),
+ 'allocate_payments',app_private.shared_sales_can('allocate_payments'),
+ 'adjust_financials',app_private.shared_sales_can('adjust_financials'));
+END$$;
+REVOKE ALL ON FUNCTION public.shared_sales_my_access() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.shared_sales_my_access() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.shared_sales_get_rates()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,public,app_private,pg_temp AS $$
+DECLARE v record;
+BEGIN
+ IF NOT (app_private.shared_sales_office_admin() OR app_private.shared_sales_can('commissions_view'))
+ THEN RAISE EXCEPTION 'Commission rates access denied'; END IF;
+ SELECT opener_rate,closer_rate,approved INTO v
+ FROM public.shared_sales_rates WHERE tenant_id=public.current_tenant_id();
+ RETURN jsonb_build_object('opener_rate',coalesce(v.opener_rate,0),
+ 'closer_rate',coalesce(v.closer_rate,0),'approved',coalesce(v.approved,false));
+END$$;
+REVOKE ALL ON FUNCTION public.shared_sales_get_rates() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.shared_sales_get_rates() TO authenticated;
