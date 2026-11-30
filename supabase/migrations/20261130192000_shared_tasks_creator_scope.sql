@@ -36,6 +36,11 @@ SET search_path=pg_catalog,public,app_private,auth,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION app_private.shared_task_assignee_uid(uuid,text) FROM PUBLIC,anon,authenticated;
 
+-- Historical assignees: exact verified/unique identity only; no creator guess.
+UPDATE public.tasks SET assigned_to_uid=app_private.shared_task_assignee_uid(
+ tenant_id,coalesce(nullif(btrim("assignedTo"),''),nullif(btrim(assignedto),'')))
+WHERE tenant_id IS NOT NULL;
+
 CREATE OR REPLACE FUNCTION app_private.shared_task_stamp()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,app_private,pg_temp AS $$
@@ -72,11 +77,6 @@ END$$;
 DROP TRIGGER IF EXISTS shared_task_stamp ON public.tasks;
 CREATE TRIGGER shared_task_stamp BEFORE INSERT OR UPDATE ON public.tasks
 FOR EACH ROW EXECUTE FUNCTION app_private.shared_task_stamp();
-
--- Historical assignees: exact verified/unique identity only; no creator guess.
-UPDATE public.tasks SET assigned_to_uid=app_private.shared_task_assignee_uid(
- tenant_id,coalesce(nullif(btrim("assignedTo"),''),nullif(btrim(assignedto),'')))
-WHERE tenant_id IS NOT NULL;
 
 -- Existing permissive tenant policy remains intact; additional restrictive
 -- filters prevent office-wide visibility to ordinary staff.
