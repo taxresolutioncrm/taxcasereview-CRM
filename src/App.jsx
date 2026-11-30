@@ -178,6 +178,10 @@ const Support = lazyWithRecovery('Support', () => import('./pages/Support'))
 const Dashboard     = lazyWithRecovery('Dashboard', () => import('./pages/Dashboard'))
 const TimeOff       = lazyWithRecovery('TimeOff', () => import('./pages/TimeOff'))
 const Leads         = lazyWithRecovery('Leads', () => import('./pages/Leads'))
+const SharedSalesDeals = lazyWithRecovery('SharedSalesDeals', () => import('./pages/SharedSalesDeals'))
+const SharedSalesBoard = lazyWithRecovery('SharedSalesBoard', () => import('./pages/SharedSalesBoard'))
+const SharedSalesCommissions = lazyWithRecovery('SharedSalesCommissions', () => import('./pages/SharedSalesCommissions'))
+const SharedSalesAdmin = lazyWithRecovery('SharedSalesAdmin', () => import('./pages/SharedSalesAdmin'))
 const Clients       = lazyWithRecovery('Clients', () => import('./pages/Clients'))
 const Cases         = lazyWithRecovery('Cases', () => import('./pages/Cases'))
 const Tasks         = lazyWithRecovery('Tasks', () => import('./pages/Tasks'))
@@ -334,6 +338,10 @@ function Shell() {
             <Route path="/"            element={<Dashboard />} />
             <Route path="/leads/:id"    element={<Guard section="leads"><Leads /></Guard>} />
             <Route path="/leads"       element={<Guard section="leads"><Leads /></Guard>} />
+            <Route path="/sales-deals" element={<SharedSalesDeals />} />
+            <Route path="/sales-board" element={<SharedSalesBoard />} />
+            <Route path="/sales-commissions" element={<SharedSalesCommissions />} />
+            <Route path="/sales-settings" element={<SharedSalesAdmin />} />
             <Route path="/clients"     element={<Guard section="clients"><Clients /></Guard>} />
             <Route path="/clients/:id" element={<Guard section="clients"><Clients /></Guard>} />
             <Route path="/cases"       element={<Guard section="cases"><Cases /></Guard>} />

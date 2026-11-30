@@ -71,6 +71,10 @@ const SECTIONS = [
     // Sales ACL/RLS and verified payment reconciliation are available.
     items: [
       { path: '/leads', icon: LeadIcon, label: 'Leads', badge: 'leads', section: 'leads' },
+      { path: '/sales-deals', icon: ClientIcon, label: 'Sales Deal Review', salesRight: 'deals_view' },
+      { path: '/sales-board', icon: ARIcon, label: 'Live Sales Board', salesRight: 'board_view' },
+      { path: '/sales-commissions', icon: PayIcon, label: 'Commission Preview', salesRight: 'commissions_view' },
+      { path: '/sales-settings', icon: ClockIcon, label: 'Sales Permissions & Rates', salesRight: 'office_admin' },
     ]
   },
   {
@@ -196,6 +200,17 @@ export default function Sidebar() {
     }
     return null
   }
+
+  const [salesPermissions, setSalesPermissions] = useState({})
+  useEffect(() => {
+    let cancelled=false
+    setSalesPermissions({})
+    if (!myTenantId || !user?.email) return () => {cancelled=true}
+    supabase.rpc('shared_sales_my_access').then(({data,error})=>{
+      if(!cancelled) setSalesPermissions(!error&&data?data:{})
+    }).catch(()=>{if(!cancelled)setSalesPermissions({})})
+    return () => {cancelled=true}
+  }, [myTenantId,user?.email])
 
   const [openKey, setOpenKey] = useState('clientwork')
 
@@ -738,6 +753,7 @@ export default function Sidebar() {
               const requiredPlan = item.section && ROUTE_PLAN_MINIMUM[item.section]
               const tierLocked = requiredPlan && !planAtLeast(planTier, requiredPlan)
               if (item.section && !can('view', item.section) && !tierLocked) return null
+              if (item.salesRight && salesPermissions[item.salesRight] !== true) return null
               const Icon = item.icon
               return (
                 <Fragment key={item.path}>
