@@ -57,11 +57,20 @@ const SECTIONS = [
     key: 'clientwork',
     label: 'Client Work',
     items: [
-      { path: '/leads',     icon: LeadIcon,    label: 'Leads',         badge: 'leads',     section: 'leads' },
       { path: '/clients',   icon: ClientIcon,  label: 'Clients',       badge: 'clients',   section: 'clients' },
       { path: '/email-blast', icon: EmailIcon, label: 'Email Blast', section: 'email' },
       { path: '/cases',     icon: CaseIcon,    label: 'Cases',         badge: 'cases',     section: 'cases' },
       { path: '/deadlines', icon: ClockIcon,   label: 'Deadlines',     badge: 'deadlines', badgeWarn: true, section: 'deadlines' },
+    ]
+  },
+  {
+    key: 'sales',
+    label: 'Sales & Performance',
+    showBadge: false,
+    // The three financial views join this section only when the office-scoped
+    // Sales ACL/RLS and verified payment reconciliation are available.
+    items: [
+      { path: '/leads', icon: LeadIcon, label: 'Leads', badge: 'leads', section: 'leads' },
     ]
   },
   {
@@ -688,7 +697,7 @@ export default function Sidebar() {
           if (item.badge === 'timeoff') return sum + Number(pendingTimeOff || 0)
           return sum + Number(BADGE_COUNTS[item.badge] || 0)
         }, 0)
-        const sectionNeedsAttention = !section.always && section.key !== 'clientwork' && !isOpen && sectionAlertCount > 0
+        const sectionNeedsAttention = !section.always && section.key !== 'clientwork' && section.showBadge !== false && !isOpen && sectionAlertCount > 0
 
         return (
           <div key={section.key}>
