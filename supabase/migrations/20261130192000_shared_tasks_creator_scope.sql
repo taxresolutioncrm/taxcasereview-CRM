@@ -26,7 +26,7 @@ GRANT EXECUTE ON FUNCTION app_private.shared_is_office_leadership() TO authentic
 CREATE OR REPLACE FUNCTION app_private.shared_task_assignee_uid(p_tenant uuid,p_assigned text)
 RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path=pg_catalog,public,app_private,auth,pg_temp AS $$
- SELECT CASE WHEN count(DISTINCT e.id)=1 THEN min(u.id) ELSE NULL END
+ SELECT CASE WHEN count(DISTINCT e.id)=1 THEN (array_agg(u.id ORDER BY u.id))[1] ELSE NULL END
  FROM public.employees e JOIN auth.users u
  ON lower(btrim(u.email))=lower(btrim(e.email))
  WHERE e.tenant_id=p_tenant AND lower(coalesce(e.status,''))='active'
