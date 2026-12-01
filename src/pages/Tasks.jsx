@@ -19,7 +19,7 @@ function resolveActorName(user, employees) {
 }
 
 export default function Tasks() {
-  const { user } = useApp()
+  const { user, myTenantId } = useApp()
   const navigate = useNavigate()
 
   // Jump from a task to the client/lead file it belongs to.
@@ -62,6 +62,8 @@ export default function Tasks() {
   const [view,      setView]      = useState('open') // 'open' | 'completed' | 'deleted'
   const [collapsedSections, setCollapsedSections] = useState({}) // key -> true when manually collapsed
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
+  const [canViewTeamTasks,setCanViewTeamTasks] = useState(false)
+  const [taskScope,setTaskScope] = useState('personal') // personal is the default for ALL roles
   const [filterPri, setFilterPri] = useState('All')
   const [filterAssign, setFilterAssign] = useState('All')
   const [sortBy, setSortBy] = useState('dueDate') // 'dueDate' | 'priority' | 'created'
@@ -78,7 +80,8 @@ export default function Tasks() {
   useEffect(() => {
     if (!tasks.length) return
     const today = new Date().toISOString().slice(0,10)
-    const dueSoon = tasks.filter(t => !t.done && t.dueDate && t.dueDate <= today)
+    const dueSoon = tasks.filter(t => (t.created_by===user?.id || t.assigned_to_uid===user?.id) &&
+      !t.done && !t.deleted && t.dueDate && t.dueDate <= today)
     if (dueSoon.length > 0 && Notification.permission === 'granted') {
       dueSoon.forEach(t => {
         const overdue = t.dueDate < today
@@ -89,17 +92,20 @@ export default function Tasks() {
         })
       })
     }
-  }, [tasks])
+  }, [tasks,user?.id])
   useEffect(() => {
-    // Check if current user is Super Admin
-    if (user?.email) checkRole(user.email)
-  }, [user])
+    setCanViewTeamTasks(false)
+    setIsSuperAdmin(false)
+    setTaskScope('personal')
+    if (user?.email && myTenantId) checkRole(user.email,myTenantId)
+  }, [user?.email,myTenantId])
 
-  async function checkRole(email) {
-    const { data } = await supabase.from('employees').select('access').eq('email', email).maybeSingle()
-    if (data?.access === 'Super Admin') setIsSuperAdmin(true)
-    // Also check against known super admin email directly
-    if (email === 'romy@taxcasereview.org') setIsSuperAdmin(true)
+  async function checkRole(email,tenantId) {
+    const { data } = await supabase.from('employees')
+      .select('access').eq('email',email).eq('tenant_id',tenantId).maybeSingle()
+    setIsSuperAdmin(data?.access==='Super Admin')
+    const {data:teamAccess,error:teamError}=await supabase.rpc('shared_task_can_view_team')
+    setCanViewTeamTasks(!teamError && teamAccess===true)
   }
 
   async function load() {
@@ -284,7 +290,10 @@ export default function Tasks() {
   const reps = employees.length>0 ? employees.map(e=>e.name) : ['Romy Cruz','Dana Richard','Yesenia Gonzalez']
   const today2 = new Date().toISOString().slice(0,10)
   const PRIORITY_ORDER = { 'High':0, 'Normal':1, 'Low':2, '':3 }
-  const allOpen = tasks.filter(t=>!t.done && !t.deleted)
+  const personalTask = t => t.created_by===user?.id || t.assigned_to_uid===user?.id
+  const scopedTasks = canViewTeamTasks && taskScope==='team' ? tasks : tasks.filter(personalTask)
+  const scopedDeleted = canViewTeamTasks && taskScope==='team' ? deleted : deleted.filter(personalTask)
+  const allOpen = scopedTasks.filter(t=>!t.done && !t.deleted)
   const open = allOpen
     .filter(t => filterPri === 'All' || (t.priority||'Normal') === filterPri)
     .filter(t => filterAssign === 'All' || t.assignedTo === filterAssign)
@@ -297,8 +306,8 @@ export default function Tasks() {
       }
       return (b.created_at||'').localeCompare(a.created_at||'')
     })
-  const completed = tasks.filter(t=>t.done  && !t.deleted)
-  const assignees = [...new Set(tasks.filter(t=>t.assignedTo).map(t=>t.assignedTo))].sort()
+  const completed = scopedTasks.filter(t=>t.done && !t.deleted)
+  const assignees = [...new Set(scopedTasks.filter(t=>t.assignedTo).map(t=>t.assignedTo))].sort()
   const pc = p => p==='Urgent'?'br':p==='High'?'ba':'bn'
 
   // Group tasks sharing a client + section_title (Karbon-style grouped
@@ -432,9 +441,9 @@ export default function Tasks() {
   }
 
   // Stats bar
-  const totalCreated   = tasks.length + deleted.length
+  const totalCreated   = scopedTasks.length + scopedDeleted.length
   const totalCompleted = completed.length
-  const totalDeleted   = deleted.length
+  const totalDeleted   = scopedDeleted.length
 
   return (
     <div style={{padding:'20px 24px',maxWidth:1240,margin:'0 auto'}}>
@@ -446,6 +455,13 @@ export default function Tasks() {
           <p style={{fontSize:12,color:'var(--t3)',margin:'4px 0 0'}}>Track and manage work assigned to the team.</p>
         </div>
         <button className="btn pri" onClick={()=>setModal(true)}>+ Add Task</button>
+      </div>
+
+      <div role="group" aria-label="Task visibility" style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap'}}>
+        <button type="button" className={taskScope==='personal'?'btn':'btn sec'}
+          onClick={()=>{setTaskScope('personal');setView('open')}}>My Tasks</button>
+        {canViewTeamTasks&&<button type="button" className={taskScope==='team'?'btn':'btn sec'}
+          onClick={()=>{setTaskScope('team');setView('open')}}>Team Tasks</button>}
       </div>
 
       {/* One compact strip: counts double as the view switcher */}
@@ -550,7 +566,7 @@ export default function Tasks() {
               </div>
               {totalDeleted===0
                 ?<div style={{color:'var(--t3)',fontSize:13,padding:'8px 0'}}>No deleted tasks</div>
-                :deleted.map(t=><TaskItem key={t.id} t={t} showRestore={true}/>)
+                :scopedDeleted.map(t=><TaskItem key={t.id} t={t} showRestore={true}/>)
               }
             </div>
           )}
