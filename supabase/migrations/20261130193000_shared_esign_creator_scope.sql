@@ -21,7 +21,7 @@ GRANT EXECUTE ON FUNCTION app_private.shared_esign_visible(uuid,uuid) TO authent
 -- with a matching actual Supabase Auth user in the same office.
 WITH verified AS (
  SELECT s.id,s.tenant_id,
- (SELECT min(u.id) FROM public.employees e JOIN auth.users u
+ (SELECT (array_agg(u.id ORDER BY u.id))[1] FROM public.employees e JOIN auth.users u
    ON lower(btrim(u.email))=lower(btrim(e.email))
    WHERE e.tenant_id=s.tenant_id AND lower(coalesce(e.status,''))='active'
    AND lower(btrim(e.email))=lower(btrim(s.sent_by))
