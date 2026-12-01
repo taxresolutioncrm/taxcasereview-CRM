@@ -178,6 +178,9 @@ const Support = lazyWithRecovery('Support', () => import('./pages/Support'))
 const Dashboard     = lazyWithRecovery('Dashboard', () => import('./pages/Dashboard'))
 const TimeOff       = lazyWithRecovery('TimeOff', () => import('./pages/TimeOff'))
 const Leads         = lazyWithRecovery('Leads', () => import('./pages/Leads'))
+const SharedSalesBoard = lazyWithRecovery('SharedSalesBoard', () => import('./pages/SharedSalesBoard'))
+const SharedSalesCommissions = lazyWithRecovery('SharedSalesCommissions', () => import('./pages/SharedSalesCommissions'))
+const SharedSalesAdmin = lazyWithRecovery('SharedSalesAdmin', () => import('./pages/SharedSalesAdmin'))
 const Clients       = lazyWithRecovery('Clients', () => import('./pages/Clients'))
 const Cases         = lazyWithRecovery('Cases', () => import('./pages/Cases'))
 const Tasks         = lazyWithRecovery('Tasks', () => import('./pages/Tasks'))
@@ -214,6 +217,7 @@ const FormaCorp     = lazyWithRecovery('FormaCorp', () => import('./pages/FormaC
 const Fax           = lazyWithRecovery('Fax', () => import('./pages/Fax'))
 const Workflows     = lazyWithRecovery('Workflows', () => import('./pages/Workflows'))
 const TimeEntry     = lazyWithRecovery('TimeEntry', () => import('./pages/TimeEntry'))
+const SharedBookWIP = lazyWithRecovery('SharedBookWIP', () => import('./pages/SharedBookWIP'))
 
 const style = document.createElement('style')
 style.textContent = `@keyframes spin { to { transform: rotate(360deg) } }`
@@ -271,6 +275,26 @@ function Guard({ section, children }) {
       </div>
     )
   }
+  return children
+}
+
+// Staff entry is determined by the database's authenticated tenant and role.
+// This permits Manager team-view without granting client/document edit rights.
+function ScopedWorkGate({kind,children}) {
+  const {user,myTenantId}=useApp()
+  const [allowed,setAllowed]=React.useState(null)
+  useEffect(()=>{
+    let active=true
+    setAllowed(null)
+    if(!user?.id||!myTenantId)return()=>{active=false}
+    const rpc=kind==='tasks'?'shared_task_can_enter':'shared_esign_can_enter'
+    supabase.rpc(rpc).then(({data,error})=>{
+      if(active)setAllowed(!error&&data===true)
+    }).catch(()=>{if(active)setAllowed(false)})
+    return()=>{active=false}
+  },[user?.id,myTenantId,kind])
+  if(allowed===null)return <p role="status" style={{padding:24}}>Verifying office access…</p>
+  if(!allowed)return <p role="alert" style={{padding:24}}>Access restricted to authorized office staff.</p>
   return children
 }
 
@@ -334,11 +358,14 @@ function Shell() {
             <Route path="/"            element={<Dashboard />} />
             <Route path="/leads/:id"    element={<Guard section="leads"><Leads /></Guard>} />
             <Route path="/leads"       element={<Guard section="leads"><Leads /></Guard>} />
+            <Route path="/sales-board" element={<SharedSalesBoard />} />
+            <Route path="/sales-commissions" element={<SharedSalesCommissions />} />
+            <Route path="/sales-settings" element={<SharedSalesAdmin />} />
             <Route path="/clients"     element={<Guard section="clients"><Clients /></Guard>} />
             <Route path="/clients/:id" element={<Guard section="clients"><Clients /></Guard>} />
             <Route path="/cases"       element={<Guard section="cases"><Cases /></Guard>} />
             <Route path="/cases/:id"   element={<Guard section="cases"><Cases /></Guard>} />
-            <Route path="/tasks"       element={<Guard section="tasks"><Tasks /></Guard>} />
+            <Route path="/tasks"       element={<ScopedWorkGate kind="tasks"><Tasks /></ScopedWorkGate>} />
             <Route path="/calendar"    element={<Guard section="calendar"><Calendar /></Guard>} />
             <Route path="/transcripts" element={<Navigate to="/irsportal" replace />} />
             <Route path="/irsportal" element={<Guard section="transcripts"><IRSPortal /></Guard>} />
@@ -364,7 +391,7 @@ function Shell() {
             <Route path="/ai-file-review" element={<Navigate to="/ai-intelligence" replace />} />
             <Route path="/ai-file-review/:clientId" element={<Guard section="documents"><PreparedFile /></Guard>} />
             <Route path="/prepared-file/:clientId" element={<Guard section="documents"><PreparedFile /></Guard>} />
-            <Route path="/esign"       element={<Guard section="esign"><Esign /></Guard>} />
+            <Route path="/esign"       element={<ScopedWorkGate kind="esign"><Esign /></ScopedWorkGate>} />
             <Route path="/kiosk"       element={<Kiosk />} />
             <Route path="/employee"    element={<EmployeePortal />} />
             <Route path="/timeclock"   element={<TimeClock />} />
@@ -382,6 +409,7 @@ function Shell() {
             <Route path="/fax"         element={<Guard section="fax"><Fax /></Guard>} />
             <Route path="/workflows"   element={<Guard section="workflows"><Workflows /></Guard>} />
             <Route path="/timeentry"   element={<Guard section="payments"><TimeEntry /></Guard>} />
+            <Route path="/book-wip" element={<Guard section="books"><SharedBookWIP /></Guard>} />
             <Route path="/new-office"  element={<NewOffice />} />
             <Route path="/admin"       element={<AdminConsole />} />
             <Route path="/training"    element={<Training />} />
