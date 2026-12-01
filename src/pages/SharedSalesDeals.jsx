@@ -175,12 +175,6 @@ export default function SharedSalesDeals(){
   async function removeInstallment(item){
     if(!selected||selected.reviewed||!rights.deals_edit)return
     setPendingRemoval(item)
-    return
-    await action(async()=>{
-      fail(await supabase.from('shared_sales_installments').delete()
-        .eq('id',item.id).eq('deal_id',selected.id).select('id').single())
-      setEditingInstallment(null)
-    },'Draft installment removed and audited')
   }
   async function savePersonEdit(){
     if(!editingPerson||!rights.people_manage)return

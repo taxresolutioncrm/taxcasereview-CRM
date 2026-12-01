@@ -92,12 +92,10 @@ DROP POLICY IF EXISTS shared_task_owner_update ON public.tasks;
 CREATE POLICY shared_task_owner_update ON public.tasks
 AS RESTRICTIVE FOR UPDATE TO authenticated USING (
  tenant_id=(SELECT public.current_tenant_id())
- AND (SELECT public.current_employee_permission('perm_clients'))>=2
  AND (app_private.shared_is_office_leadership()
   OR created_by=(SELECT auth.uid()) OR assigned_to_uid=(SELECT auth.uid()))
 ) WITH CHECK (
  tenant_id=(SELECT public.current_tenant_id())
- AND (SELECT public.current_employee_permission('perm_clients'))>=2
  AND (app_private.shared_is_office_leadership()
   OR created_by=(SELECT auth.uid()) OR assigned_to_uid=(SELECT auth.uid()))
 );
@@ -105,7 +103,6 @@ DROP POLICY IF EXISTS shared_task_owner_insert ON public.tasks;
 CREATE POLICY shared_task_owner_insert ON public.tasks
 AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (
  tenant_id=(SELECT public.current_tenant_id())
- AND (SELECT public.current_employee_permission('perm_clients'))>=2
  AND created_by=(SELECT auth.uid())
 );
 DROP POLICY IF EXISTS shared_task_owner_delete ON public.tasks;

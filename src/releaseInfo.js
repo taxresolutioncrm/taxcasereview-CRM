@@ -14,7 +14,7 @@ const SPANISH_DASHBOARD_CHANGES = [
 const SHARED_NASHVILLE_PARITY_CHANGES = [
   'Sales & Performance navigation now keeps Leads in Sales while restricting confidential deal, board and commission screens to explicit office-specific financial permissions',
   'Shared Sales workspaces support contract review, office personnel, editable schedules and historical workbook drafts; verified funding is required before payments count as banked, and commission previews cannot trigger payouts',
-  'Task ownership is recorded by authenticated user and verified assignee, with My Tasks personal by default and Managers able to view authorized Team Tasks without receiving destructive permissions',
+  'Task ownership is recorded by authenticated user and verified assignee; creators and assignees can work their own tasks without unrelated client-edit privileges, and Managers can view office Team Tasks without destructive permissions',
   'Internal E-Signature requests are limited to their authenticated creators for regular staff, with authorized office leadership access and personal notification counts; token-secured public signing remains separate',
   'Time & Billing productivity now includes custom reporting dates, and Book WIP provides latest entry dates and one Individuals/Businesses Excel workbook',
 
