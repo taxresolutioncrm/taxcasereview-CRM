@@ -222,7 +222,7 @@ export default function SharedSalesDeals(){
           <button className="btn del" type="button" onClick={confirmInstallmentRemoval} disabled={busy}>Delete installment</button>
         </div>
       </div>
-    </div>
+    </div>}
     <div className="ssc-hero" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:14,flexWrap:'wrap'}}>
       <div><h1 style={{margin:0}}>Sales Deal Reconciliation</h1>
       <p style={{color:'var(--t2)'}}>Private finance workspace. Only reconciled, approved deals can contribute to reported revenue.</p></div>
