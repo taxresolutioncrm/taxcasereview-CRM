@@ -32,6 +32,7 @@ const WORKSPACE_PATHS = Object.freeze({
 // open authorized deep links. Existing employees' permissions remain intact.
 const FOCUSED_COMMON_PATHS = new Set([
   '/', '/leads', '/clients', '/email', '/calendar', '/tasks', '/dialer',
+  '/sales-deals', '/sales-board', '/sales-commissions', '/sales-settings', '/book-wip',
   '/sms', '/fax', '/documents', '/esign', '/invoices', '/payments',
   '/employees', '/settings', '/reports', '/workflows',
 ])

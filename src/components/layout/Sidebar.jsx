@@ -57,11 +57,24 @@ const SECTIONS = [
     key: 'clientwork',
     label: 'Client Work',
     items: [
-      { path: '/leads',     icon: LeadIcon,    label: 'Leads',         badge: 'leads',     section: 'leads' },
       { path: '/clients',   icon: ClientIcon,  label: 'Clients',       badge: 'clients',   section: 'clients' },
       { path: '/email-blast', icon: EmailIcon, label: 'Email Blast', section: 'email' },
       { path: '/cases',     icon: CaseIcon,    label: 'Cases',         badge: 'cases',     section: 'cases' },
       { path: '/deadlines', icon: ClockIcon,   label: 'Deadlines',     badge: 'deadlines', badgeWarn: true, section: 'deadlines' },
+    ]
+  },
+  {
+    key: 'sales',
+    label: 'Sales & Performance',
+    showBadge: false,
+    // The three financial views join this section only when the office-scoped
+    // Sales ACL/RLS and verified payment reconciliation are available.
+    items: [
+      { path: '/leads', icon: LeadIcon, label: 'Leads', badge: 'leads', section: 'leads' },
+      { path: '/sales-deals', icon: ClientIcon, label: 'Sales Deal Review', salesRight: 'deals_view' },
+      { path: '/sales-board', icon: ARIcon, label: 'Live Sales Board', salesRight: 'board_view' },
+      { path: '/sales-commissions', icon: PayIcon, label: 'Commission Preview', salesRight: 'commissions_view' },
+      { path: '/sales-settings', icon: ClockIcon, label: 'Sales Permissions & Rates', salesRight: 'office_admin' },
     ]
   },
   {
@@ -84,6 +97,7 @@ const SECTIONS = [
       { path: '/ar',        icon: ARIcon,      label: 'Accounts Receivable',   badge: 'ar', section: 'payments' },
       { path: '/transactions', icon: PayIcon,  label: 'Transactions',          section: 'payments' },
       { path: '/timeentry',  icon: ClockIcon,   label: 'Time & Billing',        section: 'payments' },
+      { path: '/book-wip',  icon: BooksIcon,   label: 'Book WIP',              section: 'books' },
       { path: '/books',     icon: BooksIcon,   label: 'Books & Ledger',        section: 'books' },
     ]
   },
@@ -188,6 +202,34 @@ export default function Sidebar() {
     return null
   }
 
+  const [workPermissions, setWorkPermissions] = useState({tasks:false,esign:false})
+  useEffect(()=>{
+    let cancelled=false
+    setWorkPermissions({tasks:false,esign:false})
+    if(!myTenantId||!user?.email)return()=>{cancelled=true}
+    Promise.all([
+      supabase.rpc('shared_task_can_enter'),
+      supabase.rpc('shared_esign_can_enter'),
+    ]).then(([t,e])=>{
+      if(!cancelled)setWorkPermissions({
+        tasks:!t.error&&t.data===true,
+        esign:!e.error&&e.data===true,
+      })
+    }).catch(()=>{if(!cancelled)setWorkPermissions({tasks:false,esign:false})})
+    return()=>{cancelled=true}
+  },[myTenantId,user?.email])
+
+  const [salesPermissions, setSalesPermissions] = useState({})
+  useEffect(() => {
+    let cancelled=false
+    setSalesPermissions({})
+    if (!myTenantId || !user?.email) return () => {cancelled=true}
+    supabase.rpc('shared_sales_my_access').then(({data,error})=>{
+      if(!cancelled) setSalesPermissions(!error&&data?data:{})
+    }).catch(()=>{if(!cancelled)setSalesPermissions({})})
+    return () => {cancelled=true}
+  }, [myTenantId,user?.email])
+
   const [openKey, setOpenKey] = useState('clientwork')
 
   // Auto-open the section that contains the active page on navigation
@@ -237,6 +279,7 @@ export default function Sidebar() {
         .eq('status', 'Signed')
         .not('signed_at', 'is', null)
         .gt('signed_at', seenAt)
+        .eq('created_by', user.id)
       if (!cancelled && !error) setSignedEsign(count || 0)
     }
 
@@ -688,7 +731,7 @@ export default function Sidebar() {
           if (item.badge === 'timeoff') return sum + Number(pendingTimeOff || 0)
           return sum + Number(BADGE_COUNTS[item.badge] || 0)
         }, 0)
-        const sectionNeedsAttention = !section.always && section.key !== 'clientwork' && !isOpen && sectionAlertCount > 0
+        const sectionNeedsAttention = !section.always && section.key !== 'clientwork' && section.showBadge !== false && !isOpen && sectionAlertCount > 0
 
         return (
           <div key={section.key}>
@@ -728,7 +771,13 @@ export default function Sidebar() {
             {isOpen && section.items.map(item => {
               const requiredPlan = item.section && ROUTE_PLAN_MINIMUM[item.section]
               const tierLocked = requiredPlan && !planAtLeast(planTier, requiredPlan)
-              if (item.section && !can('view', item.section) && !tierLocked) return null
+              if (item.path === '/tasks' && !workPermissions.tasks) return null
+              if (item.path === '/esign' && !workPermissions.esign) return null
+              if (item.section && !can('view', item.section) && !tierLocked &&
+                  !(item.path === '/tasks' && workPermissions.tasks) &&
+                  !(item.path === '/esign' && workPermissions.esign)) return null
+              if (item.salesRight && salesPermissions[item.salesRight] !== true) return null
+              if (item.path === '/sales-board' && salesPermissions.deals_view !== true) return null
               const Icon = item.icon
               return (
                 <Fragment key={item.path}>
