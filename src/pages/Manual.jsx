@@ -121,6 +121,23 @@ const MANUAL_SECTIONS = [
 
   // ─── CLIENT PIPELINE ────────────────────────────────────────────────────────
   {
+    id: 'sales', icon: '📈', label: 'Sales & Performance', category: 'Client Pipeline',
+    title: 'Sales & Performance',
+    content: [
+      { type: 'lead', text: 'Sales contains Leads, Sales Deal Review, Live Sales Board, Commission Preview and authorized office financial configuration. Access to Leads is independent of confidential Sales financial permissions.' },
+      { type: 'steps', items: [
+        { title: 'Leads', desc: 'Create and manage leads using existing lead permissions. Moving Leads into Sales does not grant access to financial pages.' },
+        { title: 'Sales Deal Review', desc: 'Authorized employees search deals, link the correct office client, review contracts and signing dates, edit schedules, and approve only reconciled deals. Imported workbooks remain drafts until reviewed.' },
+        { title: 'Verified payment allocations', desc: 'Only payments with independent merchant funding evidence may be allocated. Excel paid flags do not prove a deposit. Over-allocation and deletion of paid installments are blocked.' },
+        { title: 'Live Sales Board', desc: 'Authorized staff see booked and verified banked performance. Unverified records and unsupported payment assumptions are excluded from banked totals.' },
+        { title: 'Commission Preview', desc: 'Office-configured rates produce estimates only. This page never initiates commission payouts or payroll transfers.' },
+        { title: 'Office permissions', desc: 'Only authorized office administrators may grant individual Sales rights. Manager and Leads access do not automatically grant access to confidential Sales finances.' },
+      ]},
+      { type: 'info', text: 'Sales features must pass office-isolation, authenticated access and verified-funding tests before production activation. This manual describes the authorized workflow, not a claim that IRS, payment or other third-party integrations are already approved.' },
+    ]
+  },
+
+  {
     id: 'leads', icon: '🎯', label: 'Leads', category: 'Client Pipeline',
     title: 'Leads',
     content: [
@@ -940,6 +957,18 @@ const MANUAL_SECTIONS = [
         { title: 'Billing → Time & Billing → Log Time', desc: 'Select the client, activity type, date, hours, rate, and work description.' },
         { title: 'Review WIP', desc: 'Unbilled entries remain in work-in-progress until staff marks them billed or includes them in the appropriate billing workflow.' },
         { title: 'Use the Billing Report', desc: 'Filter and review entries by client/activity and compare hours, rate, amount, billed status, and WIP totals.' },
+      ]},
+    ]
+  },
+  {
+    id: 'book-wip', icon: '📑', label: 'Book WIP', category: 'Money',
+    title: 'Book WIP',
+    content: [
+      { type: 'lead', text: 'Book WIP shows the authorized office client roster and the latest qualifying client Time & Billing entry. It is distinct from the general ledger and does not create a second accounting system.' },
+      { type: 'steps', items: [
+        { title: 'Review the full roster', desc: 'Filter by Individual or Business and search clients. Mixed classification appears in both applicable groups; unclassified clients remain visible for correction.' },
+        { title: 'Review Last Billed Task Date', desc: 'The latest qualifying historical client time entry is shown when available. Supplementary lookup errors do not remove the client from the roster.' },
+        { title: 'Export Excel', desc: 'One native XLSX workbook contains Individuals and Businesses worksheets. Treat calculated fields as office billing information and validate source client classification.' },
       ]},
     ]
   },
