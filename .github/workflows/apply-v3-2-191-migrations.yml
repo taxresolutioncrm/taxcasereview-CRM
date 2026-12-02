@@ -233,28 +233,23 @@ jobs:
 
           if [ "$PERMANENT" = "false" ]; then
             echo ""
-            echo "=== DRY-RUN MODE: wrapping all migrations in BEGIN/ROLLBACK ==="
-            # Concatenate all migrations with transaction wrapper
-            SQL_BODY=""
-            SQL_BODY+="BEGIN;"$'\n'
+            echo "=== DRY-RUN MODE: all 5 migrations in ONE BEGIN/ROLLBACK ==="
+            # All 5 migrations run in a single transaction so objects created
+            # by earlier migrations (e.g. app_private.shared_is_office_leadership
+            # created in 192000) are visible to later ones (193000+).
+            # Combined size ~63KB — well within the 100KB API limit.
+            SQL_BODY="BEGIN;"$'\n'
             SQL_BODY+="SET LOCAL search_path = pg_catalog, public, app_private, pg_temp;"$'\n'
-            for mf in "${MIGRATIONS[@]}"; do
-              SQL_BODY+="-- ===== $(basename $mf) ====="$'\n'
+            for i in "${!MIGRATIONS[@]}"; do
+              mf="${MIGRATIONS[$i]}"
+              mn="${MIGRATION_NAMES[$i]}"
+              SQL_BODY+="-- ===== $mn ====="$'\n'
               SQL_BODY+="$(cat "$mf")"$'\n'
             done
             SQL_BODY+="ROLLBACK;"
 
-            # Supabase Management API has a ~100KB limit per query call
-            # Split into individual migration calls within the transaction envelope
-            # For dry-run, run each migration individually in its own BEGIN/ROLLBACK
-
-            for i in "${!MIGRATIONS[@]}"; do
-              mf="${MIGRATIONS[$i]}"
-              mn="${MIGRATION_NAMES[$i]}"
-              SQL="BEGIN; SET LOCAL search_path = pg_catalog, public, app_private, pg_temp; $(cat "$mf") ROLLBACK;"
-              run_sql "DRY-RUN: $mn" "$SQL"
-              echo "  ✓ PASSED (rolled back)"
-            done
+            run_sql "DRY-RUN: all 5 migrations combined" "$SQL_BODY"
+            echo "  ✓ ALL 5 PASSED (rolled back)"
 
             echo ""
             echo "======================================================"
