@@ -89,7 +89,7 @@ function ChatAttachmentLink({ url, name }) {
   )
 }
 
-export default function Chat() {
+export default function Chat({ embedded = false } = {}) {
   const { user, role } = useApp()
   const { calling, active: activeCall } = useCall()
   const canManageChannels = ['Super Admin','Admin'].includes(role)
@@ -342,6 +342,7 @@ export default function Chat() {
 
   // ── escape page-content padding ──
   useEffect(() => {
+    if (embedded) return
     const el = document.querySelector('.page-content')
     if (!el) return
     const op = el.style.padding, oo = el.style.overflow, oh = el.style.height, opos = el.style.position
@@ -543,7 +544,9 @@ export default function Chat() {
     return () => window.removeEventListener('click', close)
   }, [chanMenu])
 
+  const messageRequest = useRef(0)
   const loadMessages = useCallback(async (silent = false) => {
+    const request = ++messageRequest.current
     if (!silent) setLoading(true)
     let data, error
     if (!isChannel && active.empId) {
@@ -568,11 +571,12 @@ export default function Chat() {
         .order('created_at', { ascending: true }).limit(300)
       data = res.data; error = res.error
     }
-    if (!silent) setLoading(false)
+    if (request !== messageRequest.current) return
+    setLoading(false)
     if (error) {
       if (!silent) setMessages([{ id: 'sys', isSystem: true, text:
         error.code === '42P01'
-          ? 'Run this SQL first:\n\nCREATE TABLE IF NOT EXISTS chat_messages (\n  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,\n  channel text NOT NULL,\n  sender text NOT NULL,\n  text text,\n  attachment_url text,\n  attachment_name text,\n  created_at timestamptz DEFAULT now()\n);\nALTER TABLE chat_messages DISABLE ROW LEVEL SECURITY;'
+          ? 'Team Chat is temporarily unavailable. Contact your CRM administrator.'
           : 'Error: ' + error.message
       }])
       return
@@ -581,6 +585,7 @@ export default function Chat() {
   }, [channelId, isChannel, active.empId, active.name, myEmpId, myName])
 
   useEffect(() => {
+    setMessages([])
     loadMessages(); inputRef.current?.focus()
     // Realtime subscription: new messages appear instantly without waiting for the poller.
     // The channel name includes channelId so it rebuilds automatically when switching conversations.
@@ -593,6 +598,7 @@ export default function Chat() {
     clearInterval(pollerRef.current)
     pollerRef.current = setInterval(() => loadMessages(true), 60000)
     return () => {
+      ++messageRequest.current
       clearInterval(pollerRef.current)
       supabase.removeChannel(rt)
     }
