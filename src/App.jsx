@@ -1,5 +1,5 @@
 import React from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from './lib/supabase'
 import { Suspense, lazy, useEffect } from 'react'
 import { AppProvider, useApp } from './context/AppContext'
@@ -212,7 +212,8 @@ const Reports       = lazyWithRecovery('Reports', () => import('./pages/Reports'
 const Settings      = lazyWithRecovery('Settings', () => import('./pages/Settings'))
 const Dialer        = lazyWithRecovery('Dialer', () => import('./pages/Dialer'))
 const AIGovernmentCalls = lazyWithRecovery('AIGovernmentCalls', () => import('./pages/AIGovernmentCalls'))
-const Chat          = lazyWithRecovery('Chat', () => import('./pages/Chat'))
+const loadTeamChat = () => import('./pages/Chat')
+const Chat = lazyWithRecovery('Chat', loadTeamChat)
 const Books         = lazyWithRecovery('Books', () => import('./pages/Books'))
 const FormaCorp     = lazyWithRecovery('FormaCorp', () => import('./pages/FormaCorp'))
 const Fax           = lazyWithRecovery('Fax', () => import('./pages/Fax'))
@@ -300,10 +301,29 @@ function ScopedWorkGate({kind,children}) {
 }
 
 function Shell() {
-  const { openModal, closeModal, realtimeOk, myTenantId } = useApp()
+  const { openModal, closeModal, realtimeOk, myTenantId, user, can, planTier } = useApp()
   const {departments:officeDepartments,hrFeatures} = useOfficeWorkspace(myTenantId)
   const navigate = useNavigate()
   const [showRealtimeWarning, setShowRealtimeWarning] = React.useState(false)
+  const [floatingPanel, setFloatingPanel] = React.useState(null)
+  const location = useLocation()
+  const chatAllowed = Boolean(user?.id && myTenantId && can('view', 'chat') && isRouteInDepartments('/chat', officeDepartments, hrFeatures) && (!ROUTE_PLAN_MINIMUM.chat || planAtLeast(planTier, ROUTE_PLAN_MINIMUM.chat)))
+  const showChatLauncher = chatAllowed && location.pathname !== '/chat'
+  const preloadChat = React.useCallback(() => { void loadTeamChat().catch(() => {}) }, [])
+  useEffect(() => { setFloatingPanel(null) }, [location.pathname, user?.id, myTenantId])
+  useEffect(() => {
+    if (!showChatLauncher) return
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preloadChat, { timeout: 2500 })
+      return () => window.cancelIdleCallback(id)
+    }
+  }, [showChatLauncher, preloadChat])
+  useEffect(() => {
+    if (!floatingPanel) return
+    const close = event => { if (event.key === 'Escape') setFloatingPanel(null) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [floatingPanel])
 
   // Supabase Realtime may briefly emit CLOSED / TIMED_OUT / CHANNEL_ERROR while
   // the websocket reconnects. Do not present that transient churn as a CRM-wide
@@ -436,10 +456,24 @@ function Shell() {
       <ActiveCallBar />
       <Modal />
       <Toast />
+      {showChatLauncher && <>
+        <button type="button" className="shared-chat-launcher" aria-label="Team Chat" aria-expanded={floatingPanel === 'chat'} aria-controls="shared-chat-panel" onPointerEnter={preloadChat} onPointerDown={preloadChat} onFocus={preloadChat} onClick={() => setFloatingPanel(v => v === 'chat' ? null : 'chat')}>💬</button>
+        {floatingPanel === 'chat' && <section id="shared-chat-panel" className="shared-chat-panel" role="dialog" aria-label="Team Chat">
+          <header className="shared-chat-header"><strong>Team Chat</strong><div><button type="button" className="btn" onClick={() => { setFloatingPanel(null); navigate('/chat') }}>Full Page</button> <button type="button" className="btn" aria-label="Close Team Chat" onClick={() => setFloatingPanel(null)}>×</button></div></header>
+          <div className="shared-chat-content"><PageErrorBoundary><Suspense fallback={<p role="status" style={{padding:20}}>Opening Team Chat…</p>}><Chat embedded key={user.id + ':' + myTenantId} /></Suspense></PageErrorBoundary></div>
+        </section>}
+      </>}
+      <style>{`
+        .shared-chat-launcher{position:fixed;right:24px;bottom:24px;width:56px;height:56px;border-radius:18px;border:1px solid var(--br);background:#2563eb;color:white;z-index:10000;font-size:23px;cursor:pointer;box-shadow:0 10px 30px #0004}
+        .shared-chat-panel{position:fixed;right:24px;bottom:156px;width:min(1000px,calc(100vw - 48px));height:min(680px,calc(100dvh - 184px));display:flex;flex-direction:column;z-index:9999;background:var(--bg);color:var(--tx);border:1px solid var(--br);border-radius:16px;overflow:hidden;box-shadow:0 20px 60px #0005}
+        .shared-chat-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:var(--nav);border-bottom:1px solid var(--br)}
+        .shared-chat-content{position:relative;flex:1;min-height:0;overflow:hidden}
+        @media(max-width:640px){.shared-chat-launcher{right:14px;bottom:calc(72px + env(safe-area-inset-bottom))}.shared-chat-panel{inset:0;width:100%;height:100dvh;border-radius:0;z-index:10001}}
+      `}</style>
     </div>
     </GmailSyncProvider>
     </CallProvider>
-      <AIAssistant />
+      <AIAssistant externalOpen={floatingPanel === 'ai'} onExternalToggle={() => setFloatingPanel(v => v === 'ai' ? null : 'ai')} stacked={showChatLauncher} />
     </ScreenShareProvider>
   )
 }
