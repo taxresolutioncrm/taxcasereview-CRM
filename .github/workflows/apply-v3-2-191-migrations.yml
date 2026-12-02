@@ -245,6 +245,7 @@ jobs:
               mn="${MIGRATION_NAMES[$i]}"
               SQL_BODY+="-- ===== $mn ====="$'\n'
               SQL_BODY+="$(cat "$mf")"$'\n'
+              SQL_BODY+=";"$'\n'
             done
             SQL_BODY+="ROLLBACK;"
 
