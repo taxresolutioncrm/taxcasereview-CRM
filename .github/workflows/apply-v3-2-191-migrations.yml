@@ -1,0 +1,215 @@
+name: Apply v3.2.191 Shared Sales / Tasks / ESigns Migrations
+
+# Applies the five shared-sales/tasks/esigns migrations for TCR v3.2.191.
+# Runs DRY-RUN (sandbox rollback) or PERMANENT apply against sandbox or production.
+#
+# NEVER targets Nashville (ydrvncdedgjtcprczwpu) — that is a separate application.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run = BEGIN/ROLLBACK on sandbox; apply-sandbox = permanent sandbox; apply-production = permanent production'
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - apply-sandbox
+          - apply-production
+        default: dry-run
+
+permissions:
+  contents: read
+
+env:
+  SANDBOX_REF: txrcnfhrfqbtuchwznzz
+  PRODUCTION_REF: mpxgxfqdbquzkrvvejkh
+  # Nashville (ydrvncdedgjtcprczwpu) is NEVER touched here
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: sandbox/shared-three-office-nashville-v3240-20261130
+          fetch-depth: 1
+
+      - name: Resolve target project ref
+        id: target
+        shell: bash
+        run: |
+          MODE="${{ github.event.inputs.mode }}"
+          if [ "$MODE" = "apply-production" ]; then
+            echo "ref=$PRODUCTION_REF" >> "$GITHUB_OUTPUT"
+            echo "permanent=true" >> "$GITHUB_OUTPUT"
+            echo "label=PRODUCTION ($PRODUCTION_REF)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$SANDBOX_REF" >> "$GITHUB_OUTPUT"
+            echo "permanent=$([ "$MODE" = "apply-sandbox" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "label=SANDBOX ($SANDBOX_REF)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Safety check — never Nashville
+        shell: bash
+        run: |
+          REF="${{ steps.target.outputs.ref }}"
+          if [ "$REF" = "ydrvncdedgjtcprczwpu" ]; then
+            echo "BLOCKED: Nashville ref must never be targeted by this workflow."
+            exit 1
+          fi
+          echo "Target verified: $REF"
+
+      - name: Verify all five migration files exist
+        shell: bash
+        run: |
+          for f in \
+            supabase/migrations/20261130190000_shared_sales_three_office_foundation.sql \
+            supabase/migrations/20261130191000_shared_sales_three_office_rpcs.sql \
+            supabase/migrations/20261130192000_shared_tasks_creator_scope.sql \
+            supabase/migrations/20261130193000_shared_esign_creator_scope.sql \
+            supabase/migrations/20261130194000_shared_personal_sidebar_counts.sql
+          do
+            if [ ! -f "$f" ]; then
+              echo "MISSING: $f"
+              exit 1
+            fi
+            echo "OK: $f ($(wc -c < "$f") bytes)"
+          done
+
+      - name: Run migrations (${{ github.event.inputs.mode }})
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODE="${{ github.event.inputs.mode }}"
+          REF="${{ steps.target.outputs.ref }}"
+          PERMANENT="${{ steps.target.outputs.permanent }}"
+          LABEL="${{ steps.target.outputs.label }}"
+          API="https://api.supabase.com/v1/projects/${REF}/database/query"
+          AUTH="Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}"
+
+          run_sql() {
+            local desc="$1"
+            local sql="$2"
+            echo ""
+            echo "=== $desc ==="
+            RESP=$(curl -s -w "\n__HTTP_STATUS__:%{http_code}" -X POST "$API" \
+              -H "$AUTH" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg q "$sql" '{query: $q}')")
+            HTTP_STATUS=$(echo "$RESP" | grep "__HTTP_STATUS__:" | sed 's/__HTTP_STATUS__://')
+            BODY=$(echo "$RESP" | sed '/^__HTTP_STATUS__:/d')
+            echo "HTTP $HTTP_STATUS"
+            echo "$BODY"
+            if [ "$HTTP_STATUS" != "200" ]; then
+              echo "FATAL: $desc returned HTTP $HTTP_STATUS"
+              exit 1
+            fi
+            # Check for postgres error in body
+            if echo "$BODY" | jq -e '.message' > /dev/null 2>&1; then
+              echo "FATAL: Postgres error in $desc"
+              exit 1
+            fi
+          }
+
+          MIGRATIONS=(
+            "supabase/migrations/20261130190000_shared_sales_three_office_foundation.sql"
+            "supabase/migrations/20261130191000_shared_sales_three_office_rpcs.sql"
+            "supabase/migrations/20261130192000_shared_tasks_creator_scope.sql"
+            "supabase/migrations/20261130193000_shared_esign_creator_scope.sql"
+            "supabase/migrations/20261130194000_shared_personal_sidebar_counts.sql"
+          )
+
+          MIGRATION_NAMES=(
+            "190000_shared_sales_three_office_foundation"
+            "191000_shared_sales_three_office_rpcs"
+            "192000_shared_tasks_creator_scope"
+            "193000_shared_esign_creator_scope"
+            "194000_shared_personal_sidebar_counts"
+          )
+
+          echo "======================================================"
+          echo "v3.2.191 Migration Run"
+          echo "Mode:   $MODE"
+          echo "Target: $LABEL"
+          echo "======================================================"
+
+          # Verify target is reachable
+          run_sql "connectivity check" "SELECT current_database(), NOW();"
+
+          # Verify auth dependency functions exist on target
+          echo ""
+          echo "=== Verifying auth dependencies ==="
+          DEPS_SQL="SELECT
+            (SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='current_tenant_id') AS has_current_tenant_id,
+            (SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='_is_platform_admin') AS has_platform_admin,
+            (SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='current_employee_permission') AS has_employee_permission,
+            (SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='app_private') AS app_private_objects;"
+          run_sql "auth dependency check" "$DEPS_SQL"
+
+          # Verify app_private schema exists
+          run_sql "app_private schema check" "SELECT schema_name FROM information_schema.schemata WHERE schema_name='app_private';"
+
+          if [ "$PERMANENT" = "false" ]; then
+            echo ""
+            echo "=== DRY-RUN MODE: wrapping all migrations in BEGIN/ROLLBACK ==="
+            # Concatenate all migrations with transaction wrapper
+            SQL_BODY=""
+            SQL_BODY+="BEGIN;"$'\n'
+            SQL_BODY+="SET LOCAL search_path = pg_catalog, public, app_private, pg_temp;"$'\n'
+            for mf in "${MIGRATIONS[@]}"; do
+              SQL_BODY+="-- ===== $(basename $mf) ====="$'\n'
+              SQL_BODY+="$(cat "$mf")"$'\n'
+            done
+            SQL_BODY+="ROLLBACK;"
+
+            # Supabase Management API has a ~100KB limit per query call
+            # Split into individual migration calls within the transaction envelope
+            # For dry-run, run each migration individually in its own BEGIN/ROLLBACK
+
+            for i in "${!MIGRATIONS[@]}"; do
+              mf="${MIGRATIONS[$i]}"
+              mn="${MIGRATION_NAMES[$i]}"
+              SQL="BEGIN; SET LOCAL search_path = pg_catalog, public, app_private, pg_temp; $(cat "$mf") ROLLBACK;"
+              run_sql "DRY-RUN: $mn" "$SQL"
+              echo "  ✓ PASSED (rolled back)"
+            done
+
+            echo ""
+            echo "======================================================"
+            echo "DRY-RUN COMPLETE: All 5 migrations parsed and applied cleanly"
+            echo "No permanent changes were made to $LABEL"
+            echo "======================================================"
+
+          else
+            echo ""
+            echo "=== PERMANENT APPLY to $LABEL ==="
+            # Check if migrations are already applied by checking for key objects
+            run_sql "pre-apply: check existing state" \
+              "SELECT to_regclass('app_private.shared_sales_access')::text AS sales_table, to_regclass('public.shared_sales_deals')::text AS deals_table;"
+
+            for i in "${!MIGRATIONS[@]}"; do
+              mf="${MIGRATIONS[$i]}"
+              mn="${MIGRATION_NAMES[$i]}"
+              run_sql "APPLY: $mn" "$(cat "$mf")"
+              echo "  ✓ APPLIED permanently"
+            done
+
+            # Post-apply verification
+            run_sql "post-apply: verify key objects" \
+              "SELECT
+                to_regclass('app_private.shared_sales_access')::text AS sales_access,
+                to_regclass('public.shared_sales_deals')::text AS sales_deals,
+                to_regclass('public.shared_sales_installments')::text AS installments,
+                to_regclass('public.shared_sales_allocations')::text AS allocations,
+                to_regclass('app_private.shared_sales_funding_proofs')::text AS funding_proofs,
+                (SELECT COUNT(*)::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 'shared_sales_%') AS sales_rpcs,
+                (SELECT COUNT(*)::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='app_private' AND p.proname LIKE 'shared_%') AS private_helpers;"
+
+            echo ""
+            echo "======================================================"
+            echo "PERMANENT APPLY COMPLETE: All 5 migrations applied to $LABEL"
+            echo "======================================================"
+          fi
