@@ -103,7 +103,7 @@ jobs:
             BODY=$(echo "$RESP" | sed '/^__HTTP_STATUS__:/d')
             echo "HTTP $HTTP_STATUS"
             echo "$BODY"
-            if [ "$HTTP_STATUS" != "200" ]; then
+            if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "201" ]; then
               echo "FATAL: $desc returned HTTP $HTTP_STATUS"
               exit 1
             fi
