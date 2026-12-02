@@ -60,6 +60,69 @@ jobs:
           fi
           echo "Target verified: $REF"
 
+      - name: Sync missing auth dependencies from production to sandbox (dry-run only)
+        if: ${{ github.event.inputs.mode == 'dry-run' }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROD_API="https://api.supabase.com/v1/projects/${PRODUCTION_REF}/database/query"
+          SBX_API="https://api.supabase.com/v1/projects/${SANDBOX_REF}/database/query"
+          AUTH="Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}"
+
+          query() {
+            local api="$1" sql="$2"
+            curl -s -X POST "$api" \
+              -H "$AUTH" -H "Content-Type: application/json" \
+              -d "$(jq -n --arg q "$sql" '{query: $q}')"
+          }
+
+          echo "=== Checking sandbox for missing auth dependency functions ==="
+          DEPS=$(query "$SBX_API" "SELECT
+            (SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='_is_platform_admin') AS has_admin,
+            (SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='current_employee_permission') AS has_emp_perm;")
+          echo "$DEPS"
+
+          HAS_ADMIN=$(echo "$DEPS" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['has_admin'])" 2>/dev/null || echo "0")
+          HAS_EMP=$(echo "$DEPS" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['has_emp_perm'])" 2>/dev/null || echo "0")
+
+          echo "has_admin=$HAS_ADMIN has_emp_perm=$HAS_EMP"
+
+          if [ "$HAS_ADMIN" = "0" ] || [ "$HAS_EMP" = "0" ]; then
+            echo "=== Pulling auth function definitions from production ==="
+
+            if [ "$HAS_ADMIN" = "0" ]; then
+              ADMIN_SQL=$(query "$PROD_API" "SELECT pg_get_functiondef(oid) AS def FROM pg_proc WHERE proname='_is_platform_admin' AND pronamespace=(SELECT oid FROM pg_namespace WHERE nspname='public') LIMIT 1;" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['def'] if d else '')" 2>/dev/null || echo "")
+              if [ -n "$ADMIN_SQL" ]; then
+                echo "=== Applying _is_platform_admin to sandbox ==="
+                query "$SBX_API" "$ADMIN_SQL"
+                echo ""
+                # Grant same as production
+                query "$SBX_API" "REVOKE ALL ON FUNCTION public._is_platform_admin() FROM PUBLIC, anon; GRANT EXECUTE ON FUNCTION public._is_platform_admin() TO authenticated, service_role;"
+                echo "Applied _is_platform_admin"
+              else
+                echo "WARN: could not retrieve _is_platform_admin from production"
+              fi
+            fi
+
+            if [ "$HAS_EMP" = "0" ]; then
+              # Pull all overloads of current_employee_permission
+              EMP_DEFS=$(query "$PROD_API" "SELECT pg_get_functiondef(oid) AS def FROM pg_proc WHERE proname='current_employee_permission' AND pronamespace=(SELECT oid FROM pg_namespace WHERE nspname='public');" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(r['def']) for r in d]" 2>/dev/null || echo "")
+              if [ -n "$EMP_DEFS" ]; then
+                echo "=== Applying current_employee_permission to sandbox ==="
+                query "$SBX_API" "$EMP_DEFS"
+                echo ""
+                query "$SBX_API" "REVOKE ALL ON FUNCTION public.current_employee_permission(text) FROM PUBLIC, anon; GRANT EXECUTE ON FUNCTION public.current_employee_permission(text) TO authenticated, service_role;"
+                echo "Applied current_employee_permission"
+              else
+                echo "WARN: could not retrieve current_employee_permission from production"
+              fi
+            fi
+          else
+            echo "All auth dependency functions already present on sandbox."
+          fi
+
       - name: Verify all five migration files exist
         shell: bash
         run: |
