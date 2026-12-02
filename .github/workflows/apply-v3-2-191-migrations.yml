@@ -109,92 +109,29 @@ jobs:
           HAS_EMP=$(echo "$DEPS" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['has_emp_perm'])" 2>/dev/null || echo "0")
           echo "has_mfa=$HAS_MFA  has_admin=$HAS_ADMIN  has_emp_perm=$HAS_EMP"
 
-          # ── 1) _mfa_assurance_sufficient ──────────────────────────────────────
-          # Source: supabase/migrations/20261115220000_verified_totp_aal2_tenant_gate.sql
-          # Must be applied FIRST — _is_platform_admin depends on it.
+          # SQL files live in .github/scripts/auth-deps/ — no heredocs to avoid YAML
+          # indentation conflicts. Applied in strict dependency order.
+
+          # ── 1) _mfa_assurance_sufficient (must be first — others depend on it)
           if [ "$HAS_MFA" = "0" ]; then
-            MFA_SQL=$(cat <<'ENDSQL'
-CREATE OR REPLACE FUNCTION public._mfa_assurance_sufficient()
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path TO pg_catalog, auth, public, pg_temp
-AS $mfa$
- SELECT CASE
-   WHEN auth.role()='service_role' THEN true
-   WHEN auth.uid() IS NULL THEN false
-   WHEN EXISTS (
-     SELECT 1 FROM auth.mfa_factors f
-     WHERE f.user_id=auth.uid() AND f.status::text='verified'
-   ) THEN coalesce(auth.jwt()->>'aal','aal1')='aal2'
-   ELSE true
- END;
-$mfa$;
-REVOKE ALL ON FUNCTION public._mfa_assurance_sufficient() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._mfa_assurance_sufficient() TO service_role;
-ENDSQL
-)
-            post_sql "Apply _mfa_assurance_sufficient to sandbox" "$MFA_SQL"
+            post_sql "Apply _mfa_assurance_sufficient to sandbox" \
+              "$(cat .github/scripts/auth-deps/01_mfa_assurance_sufficient.sql)"
           else
             echo "  _mfa_assurance_sufficient already present — skipping"
           fi
 
-          # ── 2) _is_platform_admin ─────────────────────────────────────────────
-          # Source: supabase/migrations/20261115220000_verified_totp_aal2_tenant_gate.sql
-          # Depends on _mfa_assurance_sufficient (applied above).
+          # ── 2) _is_platform_admin (depends on _mfa_assurance_sufficient)
           if [ "$HAS_ADMIN" = "0" ]; then
-            ADMIN_SQL=$(cat <<'ENDSQL'
-CREATE OR REPLACE FUNCTION public._is_platform_admin()
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path TO public, pg_temp
-AS $owner$
- SELECT auth.role()='service_role'
-   OR (public._mfa_assurance_sufficient() AND lower(coalesce(auth.jwt()->>'email',auth.email(),'')) IN (
-     'info@romylabs.com','romy@romylabs.com','romy@taxrescrm.net','romy@taxcasereview.org'
-   ));
-$owner$;
-REVOKE ALL ON FUNCTION public._is_platform_admin() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._is_platform_admin() TO authenticated, service_role;
-ENDSQL
-)
-            post_sql "Apply _is_platform_admin to sandbox" "$ADMIN_SQL"
+            post_sql "Apply _is_platform_admin to sandbox" \
+              "$(cat .github/scripts/auth-deps/02_is_platform_admin.sql)"
           else
             echo "  _is_platform_admin already present — skipping"
           fi
 
-          # ── 3) current_employee_permission ────────────────────────────────────
-          # Source: supabase/migrations/20260902_role_permission_rls_certification.sql
-          # Depends on _is_platform_admin (applied above).
+          # ── 3) current_employee_permission (depends on _is_platform_admin)
           if [ "$HAS_EMP" = "0" ]; then
-            EMP_SQL=$(cat <<'ENDSQL'
-CREATE OR REPLACE FUNCTION public.current_employee_permission(p_column text)
-RETURNS integer
-LANGUAGE plpgsql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-DECLARE
-  v integer;
-BEGIN
-  IF auth.role() = 'service_role' OR public._is_platform_admin() THEN
-    RETURN 3;
-  END IF;
-
-  IF p_column NOT IN ('perm_leads','perm_clients','perm_billing','perm_schedule','perm_documents','perm_irs','perm_comms','perm_reports','perm_hr','perm_settings') THEN
-    RETURN 0;
-  END IF;
-
-  EXECUTE format(
-    $fmt$SELECT coalesce(%I,0)::int FROM public.employees WHERE lower(email)=lower($1) AND tenant_id=public.current_tenant_id() AND coalesce(lower(status),'')='active' LIMIT 1$fmt$,
-    p_column
-  ) INTO v USING coalesce(auth.jwt()->>'email', auth.email(), '');
-  RETURN coalesce(v,0);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.current_employee_permission(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.current_employee_permission(text) TO authenticated, service_role;
-ENDSQL
-)
-            post_sql "Apply current_employee_permission to sandbox" "$EMP_SQL"
+            post_sql "Apply current_employee_permission to sandbox" \
+              "$(cat .github/scripts/auth-deps/03_current_employee_permission.sql)"
           else
             echo "  current_employee_permission already present — skipping"
           fi
