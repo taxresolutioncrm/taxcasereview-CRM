@@ -458,7 +458,7 @@ function Shell() {
       <Modal />
       <Toast />
       {showChatLauncher && <>
-        <button type="button" className="shared-chat-launcher" aria-label={chatUnread ? `Team Chat, ${chatUnread} unread messages` : "Team Chat"} aria-expanded={floatingPanel === 'chat'} aria-controls="shared-chat-panel" onPointerEnter={preloadChat} onPointerDown={preloadChat} onFocus={preloadChat} onClick={() => setFloatingPanel(v => v === 'chat' ? null : 'chat')}>💬{chatUnread > 0 && <span className="shared-chat-unread" aria-hidden="true">{chatUnread > 99 ? "99+" : chatUnread}</span>}</button>
+        <button type="button" className="shared-chat-launcher" aria-label={floatingPanel === 'chat' ? "Close Team Chat" : chatUnread ? `Team Chat, ${chatUnread} unread messages` : "Team Chat"} aria-expanded={floatingPanel === 'chat'} aria-controls="shared-chat-panel" onPointerEnter={preloadChat} onPointerDown={preloadChat} onFocus={preloadChat} onClick={() => setFloatingPanel(v => v === 'chat' ? null : 'chat')}>{floatingPanel === 'chat' ? '×' : '💬'}{chatUnread > 0 && <span className="shared-chat-unread" aria-hidden="true">{chatUnread > 99 ? "99+" : chatUnread}</span>}</button>
         {floatingPanel === 'chat' && <section id="shared-chat-panel" className="shared-chat-panel" role="dialog" aria-label="Team Chat">
           <header className="shared-chat-header"><strong>Team Chat</strong><div><button type="button" className="btn" onClick={() => { setFloatingPanel(null); navigate('/chat') }}>Full Page</button> <button type="button" className="btn" aria-label="Close Team Chat" onClick={() => setFloatingPanel(null)}>×</button></div></header>
           <div className="shared-chat-content"><PageErrorBoundary><Suspense fallback={<p role="status" style={{padding:20}}>Opening Team Chat…</p>}><Chat embedded key={user.id + ':' + myTenantId} /></Suspense></PageErrorBoundary></div>
@@ -466,7 +466,7 @@ function Shell() {
       </>}
       <style>{`
         .shared-chat-launcher{position:fixed;right:24px;bottom:24px;width:56px;height:56px;border-radius:18px;border:1px solid var(--br);background:#2563eb;color:white;z-index:10000;font-size:23px;cursor:pointer;box-shadow:0 10px 30px #0004}
-        .shared-chat-panel{position:fixed;right:24px;bottom:16px;width:min(1300px,calc(100vw - 48px));height:min(90dvh,calc(100dvh - 32px));display:flex;flex-direction:column;z-index:9999;background:var(--bg);color:var(--tx);border:1px solid var(--br);border-radius:16px;overflow:hidden;box-shadow:0 20px 60px #0005}
+        .shared-chat-panel{position:fixed;right:24px;bottom:92px;width:min(1300px,calc(100vw - 48px));height:min(84dvh,calc(100dvh - 108px));display:flex;flex-direction:column;z-index:9999;background:var(--bg);color:var(--tx);border:1px solid var(--br);border-radius:16px;overflow:hidden;box-shadow:0 20px 60px #0005}
          .shared-chat-unread{position:absolute;right:-6px;top:-6px;min-width:22px;height:22px;padding:0 5px;display:grid;place-items:center;border:2px solid var(--bg);border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;line-height:1;box-sizing:border-box}
         .shared-chat-panel{z-index:10001}.shared-chat-header{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:var(--nav);border-bottom:1px solid var(--br)}
         .shared-chat-content{position:relative;flex:1;min-height:0;overflow:hidden}
