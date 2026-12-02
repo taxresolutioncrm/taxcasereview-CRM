@@ -93,8 +93,9 @@ function safeError(data, status) {
   return raw ? String(raw).slice(0, 220) : `AI request failed (${status}). Please retry.`
 }
 
-export default function AIAssistant({ adminMode = false }) {
-  const [open, setOpen] = useState(false)
+export default function AIAssistant({ adminMode = false, externalOpen, onExternalToggle, stacked = false }) {
+  const [localOpen, setLocalOpen] = useState(false)
+  const open = externalOpen ?? localOpen
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -178,8 +179,8 @@ export default function AIAssistant({ adminMode = false }) {
   return (
     <>
       <button
-        className="taxres-ai-fab"
-        onClick={() => setOpen(v => !v)}
+        className={'taxres-ai-fab' + (stacked ? ' stacked' : '')}
+        onClick={() => onExternalToggle ? onExternalToggle() : setLocalOpen(v => !v)}
         title={t(open ? 'Close AI Assistant' : 'Open AI Assistant')}
         aria-label={t(open ? 'Close AI Assistant' : 'Open AI Assistant')}
       >
@@ -187,7 +188,7 @@ export default function AIAssistant({ adminMode = false }) {
       </button>
 
       {open && (
-        <section className="taxres-ai-panel" aria-label={t(adminMode ? 'Platform AI assistant' : 'TaxRes AI assistant')}>
+        <section className={'taxres-ai-panel' + (stacked ? ' stacked' : '')} aria-label={t(adminMode ? 'Platform AI assistant' : 'TaxRes AI assistant')}>
           <header className="taxres-ai-header">
             <div className="taxres-ai-mark">✦</div>
             <div className="taxres-ai-heading">
@@ -270,7 +271,7 @@ export default function AIAssistant({ adminMode = false }) {
         .taxres-ai-message-row{display:flex;align-items:flex-end;gap:7px}.taxres-ai-message-row.user{justify-content:flex-end}.taxres-ai-avatar{width:27px;height:27px;min-width:27px;border-radius:9px;font-size:11px}.taxres-ai-message{max-width:84%;padding:9px 11px;font-size:12.5px;line-height:1.57;white-space:pre-wrap}.taxres-ai-message.user{border-radius:13px 13px 4px 13px;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;box-shadow:0 7px 18px rgba(37,99,235,.17)}.taxres-ai-message.assistant{border-radius:13px 13px 13px 4px;background:#162236;border:1px solid rgba(148,163,184,.1);color:#dbe5f2}.taxres-ai-message.error{background:rgba(127,29,29,.24);border-color:rgba(248,113,113,.22);color:#fecaca}.taxres-ai-thinking{display:flex;align-items:center;gap:8px;color:#7f8fa7;font-size:11.5px}.taxres-ai-dots{animation:taxresAiPulse 1.2s infinite}
         .taxres-ai-composer-wrap{padding:10px 11px 9px;border-top:1px solid rgba(148,163,184,.11);background:#0d1627}.taxres-ai-error-note{font-size:10px;color:#fca5a5;margin:0 3px 7px}.taxres-ai-composer{display:flex;gap:7px;align-items:flex-end;background:#121f33;border:1px solid rgba(148,163,184,.15);border-radius:13px;padding:5px 5px 5px 10px;box-shadow:inset 0 1px 0 rgba(255,255,255,.025)}.taxres-ai-composer:focus-within{border-color:rgba(96,165,250,.42);box-shadow:0 0 0 3px rgba(37,99,235,.08)}.taxres-ai-composer textarea{flex:1;min-height:34px;max-height:92px;resize:none;overflow-y:auto;background:transparent;color:#f8fafc;border:0;padding:7px 0;outline:none;font-family:inherit;font-size:12.75px;line-height:1.45}.taxres-ai-composer textarea::placeholder{color:#64748b}.taxres-ai-composer button{width:36px;height:36px;min-width:36px;border-radius:10px;border:0;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center}.taxres-ai-composer button:disabled{background:#1e293b;color:#475569;cursor:default}.taxres-ai-footer-meta{display:flex;justify-content:space-between;gap:8px;margin-top:6px;padding:0 3px;font-size:9.5px;color:#4f6078}
         @keyframes taxresAiPulse{0%,100%{opacity:.3}50%{opacity:1}}
-        @media(max-width:640px){.taxres-ai-fab{right:14px;bottom:72px}.taxres-ai-panel{right:10px;bottom:138px;width:calc(100vw - 20px);height:min(590px,calc(100vh - 156px));border-radius:17px}.taxres-ai-suggestions{grid-template-columns:1fr}.taxres-ai-composer textarea{font-size:16px}.taxres-ai-footer-meta span:first-child{display:none}}
+        .taxres-ai-fab.stacked{bottom:88px}.taxres-ai-panel.stacked{bottom:156px}@media(max-width:640px){.taxres-ai-fab.stacked{bottom:calc(136px + env(safe-area-inset-bottom))}.taxres-ai-panel.stacked{bottom:calc(202px + env(safe-area-inset-bottom));height:min(590px,calc(100dvh - 224px - env(safe-area-inset-bottom)))}.taxres-ai-fab{right:14px;bottom:72px}.taxres-ai-panel{right:10px;bottom:138px;width:calc(100vw - 20px);height:min(590px,calc(100vh - 156px));border-radius:17px}.taxres-ai-suggestions{grid-template-columns:1fr}.taxres-ai-composer textarea{font-size:16px}.taxres-ai-footer-meta span:first-child{display:none}}
       `}</style>
     </>
   )
