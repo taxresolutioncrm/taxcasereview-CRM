@@ -8,6 +8,7 @@ import { GmailSyncProvider } from './context/GmailSyncContext'
 import { ScreenShareProvider } from './context/ScreenShareContext'
 import Sidebar  from './components/layout/Sidebar'
 import AIAssistant from './components/AIAssistant'
+import FloatingTeamChat from './components/FloatingTeamChat'
 import TopBar   from './components/layout/TopBar'
 import GlobalTeamChatNotifier from './components/GlobalTeamChatNotifier'
 import { Modal, Toast } from './components/ui'
@@ -305,6 +306,20 @@ function Shell() {
   const navigate = useNavigate()
   const [showRealtimeWarning, setShowRealtimeWarning] = React.useState(false)
 
+  // ── Floating panel mutual-close state ──
+  // Chat and AI Assistant FABs close each other when their partner opens.
+  const [chatOpen, setChatOpen] = React.useState(false)
+  const [aiOpen, setAiOpen] = React.useState(false)
+
+  const handleChatToggle = React.useCallback(() => {
+    setChatOpen(v => { const next = !v; if (next) setAiOpen(false); return next })
+  }, [])
+  const handleChatClose = React.useCallback(() => setChatOpen(false), [])
+  const handleAiToggle = React.useCallback(() => {
+    setAiOpen(v => { const next = !v; if (next) setChatOpen(false); return next })
+  }, [])
+  const handleAiClose = React.useCallback(() => setAiOpen(false), [])
+
   // Supabase Realtime may briefly emit CLOSED / TIMED_OUT / CHANNEL_ERROR while
   // the websocket reconnects. Do not present that transient churn as a CRM-wide
   // outage. Only show the banner if realtime remains degraded for 8 seconds.
@@ -439,7 +454,16 @@ function Shell() {
     </div>
     </GmailSyncProvider>
     </CallProvider>
-      <AIAssistant />
+      <FloatingTeamChat
+        open={chatOpen}
+        onToggle={handleChatToggle}
+        onClose={handleChatClose}
+      />
+      <AIAssistant
+        externalOpen={aiOpen}
+        onExternalToggle={handleAiToggle}
+        onExternalClose={handleAiClose}
+      />
     </ScreenShareProvider>
   )
 }

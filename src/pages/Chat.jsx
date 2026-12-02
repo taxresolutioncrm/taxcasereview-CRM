@@ -89,7 +89,7 @@ function ChatAttachmentLink({ url, name }) {
   )
 }
 
-export default function Chat() {
+export default function Chat({ embedded = false }) {
   const { user, role } = useApp()
   const { calling, active: activeCall } = useCall()
   const canManageChannels = ['Super Admin','Admin'].includes(role)
@@ -341,13 +341,16 @@ export default function Chat() {
   }, [])
 
   // ── escape page-content padding ──
+  // Guard: must NOT run when Chat is embedded in the floating panel — it would
+  // mutate the host page's layout styles and cause visual regressions.
   useEffect(() => {
+    if (embedded) return
     const el = document.querySelector('.page-content')
     if (!el) return
     const op = el.style.padding, oo = el.style.overflow, oh = el.style.height, opos = el.style.position
     el.style.padding = '0'; el.style.overflow = 'hidden'; el.style.height = '100%'; el.style.position = 'relative'
     return () => { el.style.padding = op; el.style.overflow = oo; el.style.height = oh; el.style.position = opos }
-  }, [])
+  }, [embedded])
 
   // ── Presence: online + live call/huddle state (Slack-style) ──
   useEffect(() => {
@@ -572,7 +575,7 @@ export default function Chat() {
     if (error) {
       if (!silent) setMessages([{ id: 'sys', isSystem: true, text:
         error.code === '42P01'
-          ? 'Run this SQL first:\n\nCREATE TABLE IF NOT EXISTS chat_messages (\n  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,\n  channel text NOT NULL,\n  sender text NOT NULL,\n  text text,\n  attachment_url text,\n  attachment_name text,\n  created_at timestamptz DEFAULT now()\n);\nALTER TABLE chat_messages DISABLE ROW LEVEL SECURITY;'
+          ? 'The chat_messages table is missing. Contact your administrator to run the initial database migration for Team Chat.'
           : 'Error: ' + error.message
       }])
       return

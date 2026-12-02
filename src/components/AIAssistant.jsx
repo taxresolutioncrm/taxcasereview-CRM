@@ -93,8 +93,22 @@ function safeError(data, status) {
   return raw ? String(raw).slice(0, 220) : `AI request failed (${status}). Please retry.`
 }
 
-export default function AIAssistant({ adminMode = false }) {
-  const [open, setOpen] = useState(false)
+export default function AIAssistant({ adminMode = false, externalOpen, onExternalClose, onExternalToggle }) {
+  // externalOpen / onExternalClose / onExternalToggle allow the Shell to
+  // coordinate mutual-close between the AI FAB and the Team Chat FAB.
+  // When externalOpen is provided the component is "controlled" for open state.
+  const [internalOpen, setInternalOpen] = useState(false)
+  const isControlled = externalOpen !== undefined
+  const open = isControlled ? externalOpen : internalOpen
+  const setOpen = (val) => {
+    const next = typeof val === 'function' ? val(open) : val
+    if (isControlled) {
+      if (next) onExternalToggle?.()
+      else onExternalClose?.()
+      return
+    }
+    setInternalOpen(next)
+  }
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -263,14 +277,23 @@ export default function AIAssistant({ adminMode = false }) {
       )}
 
       <style>{`
-        .taxres-ai-fab{position:fixed;right:24px;bottom:80px;z-index:10000;width:56px;height:56px;border-radius:18px;border:1px solid rgba(255,255,255,.18);background:linear-gradient(135deg,#2563eb 0%,#4f46e5 52%,#7c3aed 100%);color:#fff;cursor:pointer;box-shadow:0 16px 38px rgba(37,99,235,.32);display:flex;align-items:center;justify-content:center;font-size:22px;transition:.18s ease}.taxres-ai-fab:hover{transform:translateY(-2px);box-shadow:0 20px 44px rgba(37,99,235,.4)}
-        .taxres-ai-panel{position:fixed;right:24px;bottom:148px;z-index:9999;width:min(456px,calc(100vw - 32px));height:min(568px,calc(100vh - 180px));background:#0f172a;border:1px solid rgba(148,163,184,.2);border-radius:20px;box-shadow:0 28px 76px rgba(2,6,23,.62);overflow:hidden;display:flex;flex-direction:column;color:#e2e8f0;font-family:inherit}
+        /* AI FAB sits above the Team Chat FAB (bottom:24px + 56px + 8px gap = 88px) */
+        .taxres-ai-fab{position:fixed;right:24px;bottom:88px;z-index:10000;width:56px;height:56px;border-radius:18px;border:1px solid rgba(255,255,255,.18);background:linear-gradient(135deg,#2563eb 0%,#4f46e5 52%,#7c3aed 100%);color:#fff;cursor:pointer;box-shadow:0 16px 38px rgba(37,99,235,.32);display:flex;align-items:center;justify-content:center;font-size:22px;transition:.18s ease}.taxres-ai-fab:hover{transform:translateY(-2px);box-shadow:0 20px 44px rgba(37,99,235,.4)}
+        /* AI panel bottom: 88px FAB + 56px height + 12px gap = 156px */
+        .taxres-ai-panel{position:fixed;right:24px;bottom:156px;z-index:9999;width:min(456px,calc(100vw - 32px));height:min(568px,calc(100vh - 180px));background:#0f172a;border:1px solid rgba(148,163,184,.2);border-radius:20px;box-shadow:0 28px 76px rgba(2,6,23,.62);overflow:hidden;display:flex;flex-direction:column;color:#e2e8f0;font-family:inherit}
         .taxres-ai-header{min-height:70px;padding:13px 15px;border-bottom:1px solid rgba(148,163,184,.13);background:linear-gradient(180deg,#111d33 0%,#0f172a 100%);display:flex;align-items:center;gap:11px}.taxres-ai-mark,.taxres-ai-avatar{display:flex;align-items:center;justify-content:center;color:#c7d2fe;background:linear-gradient(135deg,rgba(37,99,235,.28),rgba(124,58,237,.24));border:1px solid rgba(129,140,248,.22)}.taxres-ai-mark{width:38px;height:38px;border-radius:12px;font-size:17px;box-shadow:0 8px 20px rgba(37,99,235,.16)}.taxres-ai-heading{min-width:0;display:flex;flex-direction:column;gap:3px}.taxres-ai-title-row{display:flex;align-items:center;gap:8px}.taxres-ai-title-row strong{font-size:14px;color:#f8fafc}.taxres-ai-heading>span{font-size:11px;color:#8291a8}.taxres-ai-status{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#86efac;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.18);padding:2px 7px;border-radius:999px}.taxres-ai-status i{width:5px;height:5px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.09)}.taxres-ai-clear{margin-left:auto;border:1px solid rgba(148,163,184,.14);background:rgba(15,23,42,.7);color:#94a3b8;border-radius:9px;padding:7px 9px;font-size:10.5px;cursor:pointer}
         .taxres-ai-body{flex:1;overflow-y:auto;padding:14px 14px 12px;display:flex;flex-direction:column;gap:11px;background:radial-gradient(circle at top right,rgba(79,70,229,.06),transparent 34%),#0b1322}.taxres-ai-welcome{display:flex;flex-direction:column;gap:12px}.taxres-ai-welcome-copy{padding:15px 15px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(37,99,235,.1),rgba(79,70,229,.05));border:1px solid rgba(96,165,250,.13)}.taxres-ai-eyebrow{font-size:9px;font-weight:900;letter-spacing:.14em;color:#818cf8}.taxres-ai-welcome-copy h3{font-size:17px;line-height:1.25;color:#f8fafc;margin:6px 0 6px}.taxres-ai-welcome-copy p{font-size:11.75px;line-height:1.55;color:#94a3b8;margin:0}.taxres-ai-suggestions{display:grid;grid-template-columns:1fr 1fr;gap:7px}.taxres-ai-suggestions button{text-align:left;min-height:56px;padding:9px 10px;border-radius:11px;background:#111c2f;border:1px solid rgba(148,163,184,.12);color:#cbd5e1;cursor:pointer;font-size:11px;line-height:1.38;display:flex;gap:8px;align-items:flex-start;transition:.16s ease}.taxres-ai-suggestions button:hover{border-color:rgba(96,165,250,.3);background:#14213a;transform:translateY(-1px)}.taxres-ai-suggestions button>span:first-child{color:#818cf8;font-size:10px;margin-top:2px}
         .taxres-ai-message-row{display:flex;align-items:flex-end;gap:7px}.taxres-ai-message-row.user{justify-content:flex-end}.taxres-ai-avatar{width:27px;height:27px;min-width:27px;border-radius:9px;font-size:11px}.taxres-ai-message{max-width:84%;padding:9px 11px;font-size:12.5px;line-height:1.57;white-space:pre-wrap}.taxres-ai-message.user{border-radius:13px 13px 4px 13px;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;box-shadow:0 7px 18px rgba(37,99,235,.17)}.taxres-ai-message.assistant{border-radius:13px 13px 13px 4px;background:#162236;border:1px solid rgba(148,163,184,.1);color:#dbe5f2}.taxres-ai-message.error{background:rgba(127,29,29,.24);border-color:rgba(248,113,113,.22);color:#fecaca}.taxres-ai-thinking{display:flex;align-items:center;gap:8px;color:#7f8fa7;font-size:11.5px}.taxres-ai-dots{animation:taxresAiPulse 1.2s infinite}
         .taxres-ai-composer-wrap{padding:10px 11px 9px;border-top:1px solid rgba(148,163,184,.11);background:#0d1627}.taxres-ai-error-note{font-size:10px;color:#fca5a5;margin:0 3px 7px}.taxres-ai-composer{display:flex;gap:7px;align-items:flex-end;background:#121f33;border:1px solid rgba(148,163,184,.15);border-radius:13px;padding:5px 5px 5px 10px;box-shadow:inset 0 1px 0 rgba(255,255,255,.025)}.taxres-ai-composer:focus-within{border-color:rgba(96,165,250,.42);box-shadow:0 0 0 3px rgba(37,99,235,.08)}.taxres-ai-composer textarea{flex:1;min-height:34px;max-height:92px;resize:none;overflow-y:auto;background:transparent;color:#f8fafc;border:0;padding:7px 0;outline:none;font-family:inherit;font-size:12.75px;line-height:1.45}.taxres-ai-composer textarea::placeholder{color:#64748b}.taxres-ai-composer button{width:36px;height:36px;min-width:36px;border-radius:10px;border:0;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center}.taxres-ai-composer button:disabled{background:#1e293b;color:#475569;cursor:default}.taxres-ai-footer-meta{display:flex;justify-content:space-between;gap:8px;margin-top:6px;padding:0 3px;font-size:9.5px;color:#4f6078}
         @keyframes taxresAiPulse{0%,100%{opacity:.3}50%{opacity:1}}
-        @media(max-width:640px){.taxres-ai-fab{right:14px;bottom:72px}.taxres-ai-panel{right:10px;bottom:138px;width:calc(100vw - 20px);height:min(590px,calc(100vh - 156px));border-radius:17px}.taxres-ai-suggestions{grid-template-columns:1fr}.taxres-ai-composer textarea{font-size:16px}.taxres-ai-footer-meta span:first-child{display:none}}
+        @media(max-width:640px){
+          /* Mobile: Chat FAB at bottom:max(16px,safe-area), AI FAB 72px above it */
+          .taxres-ai-fab{right:14px;bottom:max(88px, calc(env(safe-area-inset-bottom) + 88px))}
+          .taxres-ai-panel{right:10px;bottom:max(156px, calc(env(safe-area-inset-bottom) + 156px));width:calc(100vw - 20px);height:min(590px,calc(100vh - 180px));border-radius:17px}
+          .taxres-ai-suggestions{grid-template-columns:1fr}
+          .taxres-ai-composer textarea{font-size:16px}
+          .taxres-ai-footer-meta span:first-child{display:none}
+        }
       `}</style>
     </>
   )
