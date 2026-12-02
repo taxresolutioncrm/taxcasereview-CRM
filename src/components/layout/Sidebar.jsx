@@ -64,7 +64,7 @@ const SECTIONS = [
       { path: '/sales-deals', icon: ClientIcon, label: 'Sales Deal Review', salesRight: 'deals_view' },
       { path: '/sales-board', icon: ARIcon, label: 'Live Sales Board', salesRight: 'board_view' },
       { path: '/sales-commissions', icon: PayIcon, label: 'Commission Preview', salesRight: 'commissions_view' },
-      { path: '/sales-settings', icon: ClockIcon, label: 'Sales Permissions & Rates', salesRight: 'office_admin' },
+      { path: '/sales-settings', icon: ClockIcon, label: 'Sales Settings', salesRight: 'office_admin' },
     ]
   },
   {
