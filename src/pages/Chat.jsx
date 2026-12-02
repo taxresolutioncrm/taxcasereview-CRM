@@ -933,7 +933,7 @@ export default function Chat({ embedded = false } = {}) {
   }
 
   const s = {
-    sidebar: { width: 240, flexShrink: 0, background: 'var(--nav)', borderRight: '1px solid var(--br)', display: 'flex', flexDirection: 'column', overflowY: 'auto', overflowX: 'hidden' },
+    sidebar: { width: embedded ? 260 : 240, minHeight: 0, flexShrink: 0, background: 'var(--nav)', borderRight: '1px solid var(--br)', display: 'flex', flexDirection: 'column', overflowY: 'auto', overflowX: 'hidden' },
     sectionHeader: { padding: '8px 16px 4px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.07em', color: 'var(--t3)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
     chanRow: (active) => ({ padding: '4px 12px 4px 16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, borderRadius: 6, margin: '1px 6px', background: active ? 'rgba(79,142,247,.18)' : 'transparent', color: active ? 'var(--tx)' : 'var(--t2)', fontWeight: active ? 600 : 400, fontSize: 14, transition: 'background .1s' }),
   }
