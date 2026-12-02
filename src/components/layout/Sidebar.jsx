@@ -54,16 +54,6 @@ const SECTIONS = [
     ]
   },
   {
-    key: 'clientwork',
-    label: 'Client Work',
-    items: [
-      { path: '/clients',   icon: ClientIcon,  label: 'Clients',       badge: 'clients',   section: 'clients' },
-      { path: '/email-blast', icon: EmailIcon, label: 'Email Blast', section: 'email' },
-      { path: '/cases',     icon: CaseIcon,    label: 'Cases',         badge: 'cases',     section: 'cases' },
-      { path: '/deadlines', icon: ClockIcon,   label: 'Deadlines',     badge: 'deadlines', badgeWarn: true, section: 'deadlines' },
-    ]
-  },
-  {
     key: 'sales',
     label: 'Sales & Performance',
     showBadge: false,
@@ -75,6 +65,16 @@ const SECTIONS = [
       { path: '/sales-board', icon: ARIcon, label: 'Live Sales Board', salesRight: 'board_view' },
       { path: '/sales-commissions', icon: PayIcon, label: 'Commission Preview', salesRight: 'commissions_view' },
       { path: '/sales-settings', icon: ClockIcon, label: 'Sales Permissions & Rates', salesRight: 'office_admin' },
+    ]
+  },
+  {
+    key: 'clientwork',
+    label: 'Client Work',
+    items: [
+      { path: '/clients',   icon: ClientIcon,  label: 'Clients',       badge: 'clients',   section: 'clients' },
+      { path: '/email-blast', icon: EmailIcon, label: 'Email Blast', section: 'email' },
+      { path: '/cases',     icon: CaseIcon,    label: 'Cases',         badge: 'cases',     section: 'cases' },
+      { path: '/deadlines', icon: ClockIcon,   label: 'Deadlines',     badge: 'deadlines', badgeWarn: true, section: 'deadlines' },
     ]
   },
   {
