@@ -4,10 +4,10 @@ import {
   defaultDepartments, normalizeDepartments, departmentForPath,
   isRouteInDepartments, isNavigationVisible, isHrFeatureEnabled, normalizeHrFeatures, workspaceLabel, CENTURION_TENANT_ID, NASHVILLE_TENANT_ID
 } from '../src/lib/departmentWorkspaces.js'
-const all=['resolution','preparation','bookkeeping','formation','hr']
+const all=['resolution','preparation','bookkeeping','formation','hr','sales']
 const tcr='61a89aef-0e7e-4ea2-b222-44ab2024655a'
 const taxres='a0000000-0000-0000-0000-000000000001'
-assert.deepEqual(defaultDepartments(CENTURION_TENANT_ID),['resolution'])
+assert.deepEqual(defaultDepartments(CENTURION_TENANT_ID),['resolution','sales'])
 for (const tenant of [tcr,taxres,NASHVILLE_TENANT_ID]) assert.deepEqual(defaultDepartments(tenant),all)
 assert.deepEqual(normalizeDepartments(['resolution','unknown','resolution']),['resolution'])
 assert.equal(workspaceLabel(['resolution']),'Tax Resolution')
@@ -31,7 +31,7 @@ for(const route of ['/taxreturns','/taxreturns/42','/books','/formacorp']) {
   assert.equal(isRouteInDepartments(route,['resolution']),false,route)
   assert.equal(isRouteInDepartments(route,all),true,route)
 }
-for(const route of ['/clients/123','/leads','/email','/sms','/fax','/documents','/tasks','/invoices','/payments','/calendar','/settings']) {
+for(const route of ['/clients/123','/email','/sms','/fax','/documents','/tasks','/invoices','/payments','/calendar','/settings']) {
   assert.equal(isRouteInDepartments(route,['resolution']),true,route)
 }
 const read=p=>fs.readFileSync(p,'utf8')
@@ -141,3 +141,12 @@ assert.ok(dashboard.includes("role={to?'button':undefined}"),'KPI drill-through 
 assert.ok(!dashboard.includes('aria-label="Department homepages"'),'No new department home cards are authorized')
 assert.ok(!app.includes('DepartmentHome'),'No separate department page should exist')
 console.log('PASS: shared CRM tenant workspace department defaults, navigation, routing, dashboard and SQL contract')
+
+for(const route of ['/leads','/sales-deals','/sales-board','/sales-commissions','/sales-settings']) {
+ assert.equal(isNavigationVisible(route,['resolution']),false)
+ assert.equal(isRouteInDepartments(route,['resolution']),false)
+ assert.equal(isNavigationVisible(route,['resolution','sales']),true)
+ assert.equal(isRouteInDepartments(route,['resolution','sales']),true)
+}
+assert.ok(adminUI.includes("key:'sales'"))
+assert.ok(sidebar.indexOf("key: 'sales'") < sidebar.indexOf("key: 'clientwork'"))

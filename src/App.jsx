@@ -380,10 +380,10 @@ function Shell() {
             <Route path="/"            element={<Dashboard />} />
             <Route path="/leads/:id"    element={<Guard section="leads"><Leads /></Guard>} />
             <Route path="/leads"       element={<Guard section="leads"><Leads /></Guard>} />
-            <Route path="/sales-deals" element={<SharedSalesDeals />} />
-            <Route path="/sales-board" element={<SharedSalesBoard />} />
-            <Route path="/sales-commissions" element={<SharedSalesCommissions />} />
-            <Route path="/sales-settings" element={<SharedSalesAdmin />} />
+            <Route path="/sales-deals" element={officeDepartments.includes('sales') ? <SharedSalesDeals /> : <Navigate to="/" replace />} />
+            <Route path="/sales-board" element={officeDepartments.includes('sales') ? <SharedSalesBoard /> : <Navigate to="/" replace />} />
+            <Route path="/sales-commissions" element={officeDepartments.includes('sales') ? <SharedSalesCommissions /> : <Navigate to="/" replace />} />
+            <Route path="/sales-settings" element={officeDepartments.includes('sales') ? <SharedSalesAdmin /> : <Navigate to="/" replace />} />
             <Route path="/clients"     element={<Guard section="clients"><Clients /></Guard>} />
             <Route path="/clients/:id" element={<Guard section="clients"><Clients /></Guard>} />
             <Route path="/cases"       element={<Guard section="cases"><Cases /></Guard>} />
