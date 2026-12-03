@@ -230,6 +230,18 @@ export default function Sidebar() {
     return () => {cancelled=true}
   }, [myTenantId,user?.email])
 
+  // Re-fetch sales permissions when an admin saves changes on the Sales Settings page.
+  useEffect(() => {
+    if (!myTenantId || !user?.email) return
+    function handleSalesAccessChanged() {
+      supabase.rpc('shared_sales_my_access').then(({data,error})=>{
+        setSalesPermissions(!error&&data?data:{})
+      }).catch(()=>{})
+    }
+    window.addEventListener('shared-sales-access-changed', handleSalesAccessChanged)
+    return () => window.removeEventListener('shared-sales-access-changed', handleSalesAccessChanged)
+  }, [myTenantId, user?.email])
+
   const [openKey, setOpenKey] = useState('clientwork')
 
   // Auto-open the section that contains the active page on navigation
