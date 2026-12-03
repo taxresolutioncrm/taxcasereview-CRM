@@ -136,7 +136,8 @@ const SECTIONS = [
     label: 'Firm',
     items: [
       { path: '/employees', icon: EmpIcon,     label: 'Employees',     section: 'employees' },
-      { path: '/reports',   icon: BarIcon,     label: 'Reports',       section: 'reports' },
+      { path: '/reports',      icon: BarIcon,  label: 'Reports',              section: 'reports' },
+      { path: '/visit-audit',  icon: BarIcon,  label: 'Visit Documentation',  salesRight: 'office_admin' },
       { path: '/workflows', icon: GearIcon,    label: 'Workflows',     section: 'workflows' },
       { path: '/settings',  icon: GearIcon,    label: 'Settings',      section: 'settings' },
     ]
