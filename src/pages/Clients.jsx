@@ -32,6 +32,7 @@ import { useApp } from '../context/AppContext'
 import { useCall } from '../context/CallContext'
 import { generateAddendum, sendAddendumForSignature } from '../lib/docUtils'
 import ChargeResolutionFeeModal from '../components/ChargeResolutionFeeModal'
+import ClientVisitGuard from '../components/ClientVisitGuard'
 import { RESOLUTION_SERVICES, resolveStateFormUrl } from '../lib/irsFormUtils'
 import { generatePOACoverLetterPdf } from '../lib/irsFormUtils'
 import { SMS_TEMPLATES, applySmsTemplate } from '../lib/smsTemplates'
@@ -2792,6 +2793,8 @@ export default function Clients() {
 
     return (
       <div style={{maxWidth:960,margin:'0 auto'}}>
+        {/* Account documentation guard — intercepts navigation until employee confirms visit notes */}
+        <ClientVisitGuard clientId={c.id} tenantId={myTenantId} />
         {toast&&<div className="toast show">{toast}</div>}
 
         {/* Back + top actions */}
