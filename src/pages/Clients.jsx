@@ -26,7 +26,8 @@ import TimeEntry from './TimeEntry'
 import { useAutoClientWorkTracking } from '../hooks/useAutoClientWorkTracking'
 import ClientActivityReport from './ClientActivityReport'
 import OrganizerView from '../components/OrganizerView'
-import { supabase } from '../lib/supabase'
+import { supabase, SUPABASE_URL } from '../lib/supabase'
+import * as tus from 'tus-js-client'
 import { triggerWorkflow, applyWorkflowTemplate } from '../lib/triggerWorkflow'
 import { useApp } from '../context/AppContext'
 import { useCall } from '../context/CallContext'
@@ -1107,11 +1108,46 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         setResult(key,{name:selectedFile.name,status:'uploading',message:'Uploading…'})
         const safeFileName=String(selectedFile.name||'document').replace(/[^a-zA-Z0-9._-]+/g,'-')
         const path=`${tenantId}/docs/${ownerKey}/${folderKey}/${hash.slice(0,16)}_${safeFileName}`
-        const {error:upErr}=await supabase.storage.from('documents').upload(path,selectedFile,{
-          upsert:false,
-          contentType:selectedFile.type||'application/octet-stream',
-          resumable:selectedFile.size>6*1024*1024,
-        })
+        let upErr=null
+        if(selectedFile.size>6*1024*1024){
+          // TUS resumable upload for files > 6 MB
+          const {data:{session}}=await supabase.auth.getSession()
+          await new Promise((resolve,reject)=>{
+            const upload=new tus.Upload(selectedFile,{
+              endpoint:`${SUPABASE_URL}/storage/v1/upload/resumable`,
+              retryDelays:[0,3000,5000,10000,20000],
+              headers:{
+                authorization:`Bearer ${session.access_token}`,
+                'x-upsert':'false',
+              },
+              uploadDataDuringCreation:true,
+              removeFingerprintOnSuccess:true,
+              metadata:{
+                bucketName:'documents',
+                objectName:path,
+                contentType:selectedFile.type||'application/octet-stream',
+                cacheControl:'3600',
+              },
+              chunkSize:6*1024*1024,
+              onError:(err)=>{upErr=err;reject(err)},
+              onProgress:(bytesUploaded,bytesTotal)=>{
+                const pct=Math.round((bytesUploaded/bytesTotal)*100)
+                setResult(key,{name:selectedFile.name,status:'uploading',message:`Uploading… ${pct}%`})
+              },
+              onSuccess:resolve,
+            })
+            upload.findPreviousUploads().then(prev=>{
+              if(prev.length) upload.resumeFromPreviousUpload(prev[0])
+              upload.start()
+            })
+          }).catch(()=>{})
+        }else{
+          const {error:e}=await supabase.storage.from('documents').upload(path,selectedFile,{
+            upsert:false,
+            contentType:selectedFile.type||'application/octet-stream',
+          })
+          upErr=e
+        }
         if(upErr){
           if(/already exists|duplicate/i.test(upErr.message||'')){
             duplicateCount++;knownHashes.add(hash)
@@ -1189,11 +1225,45 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
       setResult(key,{name:file.name,status:'uploading',message:'Uploading…'})
       const safeFileName=String(file.name||'document').replace(/[^a-zA-Z0-9._-]+/g,'-')
       const path=`${tenantId}/docs/${ownerKey}/${folderKey}/${hash.slice(0,16)}_${safeFileName}`
-      const {error:upErr}=await supabase.storage.from('documents').upload(path,file,{
-        upsert:false,
-        contentType:file.type||'application/octet-stream',
-        resumable:file.size>6*1024*1024,
-      })
+      let upErr=null
+      if(file.size>6*1024*1024){
+        const {data:{session}}=await supabase.auth.getSession()
+        await new Promise((resolve,reject)=>{
+          const upload=new tus.Upload(file,{
+            endpoint:`${SUPABASE_URL}/storage/v1/upload/resumable`,
+            retryDelays:[0,3000,5000,10000,20000],
+            headers:{
+              authorization:`Bearer ${session.access_token}`,
+              'x-upsert':'false',
+            },
+            uploadDataDuringCreation:true,
+            removeFingerprintOnSuccess:true,
+            metadata:{
+              bucketName:'documents',
+              objectName:path,
+              contentType:file.type||'application/octet-stream',
+              cacheControl:'3600',
+            },
+            chunkSize:6*1024*1024,
+            onError:(err)=>{upErr=err;reject(err)},
+            onProgress:(bytesUploaded,bytesTotal)=>{
+              const pct=Math.round((bytesUploaded/bytesTotal)*100)
+              setResult(key,{name:file.name,status:'uploading',message:`Uploading… ${pct}%`})
+            },
+            onSuccess:resolve,
+          })
+          upload.findPreviousUploads().then(prev=>{
+            if(prev.length) upload.resumeFromPreviousUpload(prev[0])
+            upload.start()
+          })
+        }).catch(()=>{})
+      }else{
+        const {error:e}=await supabase.storage.from('documents').upload(path,file,{
+          upsert:false,
+          contentType:file.type||'application/octet-stream',
+        })
+        upErr=e
+      }
       if(upErr){
         if(/already exists|duplicate/i.test(upErr.message||'')){
           setResult(key,{name:file.name,status:'duplicate',message:'Already uploaded'})
