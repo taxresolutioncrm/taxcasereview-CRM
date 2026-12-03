@@ -1,0 +1,155 @@
+name: Apply Billing Visit Exemption Migration
+
+# Applies 20261203_client_visit_billing_exemption.sql to sandbox or production.
+# This migration:
+#   1. Fixes the billing_time_entries.updated_at timestamp defect (BEFORE UPDATE trigger)
+#   2. Wires the T&B documentation exemption (AFTER INSERT trigger → app_private.client_visit_billing_recorded)
+#
+# NEVER targets Nashville (ydrvncdedgjtcprczwpu).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run = BEGIN/ROLLBACK on sandbox; apply-sandbox = permanent sandbox; apply-production = permanent production'
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - apply-sandbox
+          - apply-production
+        default: dry-run
+
+permissions:
+  contents: read
+
+env:
+  SANDBOX_REF: txrcnfhrfqbtuchwznzz
+  PRODUCTION_REF: mpxgxfqdbquzkrvvejkh
+  MIGRATION_FILE: supabase/migrations/20261203_client_visit_billing_exemption.sql
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: work/consolidated
+          fetch-depth: 1
+
+      - name: Resolve target project ref
+        id: target
+        shell: bash
+        run: |
+          MODE="${{ github.event.inputs.mode }}"
+          if [ "$MODE" = "apply-production" ]; then
+            echo "ref=$PRODUCTION_REF" >> "$GITHUB_OUTPUT"
+            echo "permanent=true" >> "$GITHUB_OUTPUT"
+            echo "label=PRODUCTION ($PRODUCTION_REF)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$SANDBOX_REF" >> "$GITHUB_OUTPUT"
+            echo "permanent=$([ "$MODE" = "apply-sandbox" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "label=SANDBOX ($SANDBOX_REF)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Safety check — never Nashville
+        shell: bash
+        run: |
+          REF="${{ steps.target.outputs.ref }}"
+          if [ "$REF" = "ydrvncdedgjtcprczwpu" ]; then
+            echo "BLOCKED: Nashville ref must never be targeted by this workflow."
+            exit 1
+          fi
+          echo "Target verified: $REF"
+
+      - name: Verify migration file exists
+        shell: bash
+        run: |
+          if [ ! -f "$MIGRATION_FILE" ]; then
+            echo "MISSING: $MIGRATION_FILE"
+            exit 1
+          fi
+          echo "OK: $MIGRATION_FILE ($(wc -c < "$MIGRATION_FILE") bytes)"
+
+      - name: Run migration (${{ github.event.inputs.mode }})
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODE="${{ github.event.inputs.mode }}"
+          REF="${{ steps.target.outputs.ref }}"
+          PERMANENT="${{ steps.target.outputs.permanent }}"
+          LABEL="${{ steps.target.outputs.label }}"
+          API="https://api.supabase.com/v1/projects/${REF}/database/query"
+          AUTH="Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}"
+
+          run_sql() {
+            local desc="$1"
+            local sql="$2"
+            echo ""
+            echo "=== $desc ==="
+            RESP=$(curl -s -w "\n__HTTP_STATUS__:%{http_code}" -X POST "$API" \
+              -H "$AUTH" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg q "$sql" '{query: $q}')")
+            HTTP_STATUS=$(echo "$RESP" | grep "__HTTP_STATUS__:" | sed 's/__HTTP_STATUS__://')
+            BODY=$(echo "$RESP" | sed '/^__HTTP_STATUS__:/d')
+            echo "HTTP $HTTP_STATUS"
+            echo "$BODY"
+            if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "201" ]; then
+              echo "FATAL: $desc returned HTTP $HTTP_STATUS"
+              exit 1
+            fi
+            if echo "$BODY" | jq -e '.message' > /dev/null 2>&1; then
+              echo "FATAL: Postgres error in $desc: $(echo "$BODY" | jq -r '.message')"
+              exit 1
+            fi
+          }
+
+          echo "======================================================"
+          echo "Billing Visit Exemption Migration"
+          echo "Mode:   $MODE"
+          echo "Target: $LABEL"
+          echo "======================================================"
+
+          # Connectivity
+          run_sql "connectivity check" "SELECT current_database(), NOW();"
+
+          # Verify billing_time_entries table exists on target
+          run_sql "pre-flight: billing_time_entries exists" \
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='billing_time_entries';"
+
+          MIGRATION_SQL="$(cat "$MIGRATION_FILE")"
+
+          if [ "$PERMANENT" = "false" ]; then
+            echo ""
+            echo "=== DRY-RUN MODE: migration in BEGIN/ROLLBACK ==="
+            SQL_BODY="BEGIN;"$'\n'"${MIGRATION_SQL}"$'\n'"ROLLBACK;"
+            run_sql "DRY-RUN: 20261203_client_visit_billing_exemption" "$SQL_BODY"
+            echo "  ✓ PASSED (rolled back)"
+
+            echo ""
+            echo "======================================================"
+            echo "DRY-RUN COMPLETE: Migration parsed and applied cleanly"
+            echo "No permanent changes were made to $LABEL"
+            echo "======================================================"
+
+          else
+            echo ""
+            echo "=== PERMANENT APPLY to $LABEL ==="
+            run_sql "APPLY: 20261203_client_visit_billing_exemption" "$MIGRATION_SQL"
+            echo "  ✓ APPLIED permanently"
+
+            # Post-apply verification
+            run_sql "post-apply: verify triggers exist" \
+              "SELECT trigger_name, event_manipulation, action_timing
+               FROM information_schema.triggers
+               WHERE event_object_table = 'billing_time_entries'
+               ORDER BY trigger_name;"
+
+            echo ""
+            echo "======================================================"
+            echo "PERMANENT APPLY COMPLETE: Migration applied to $LABEL"
+            echo "======================================================"
+          fi
