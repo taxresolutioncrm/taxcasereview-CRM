@@ -84,7 +84,8 @@ export default function ClientVisitGuard({ clientId, tenantId }) {
     async function checkPending() {
       try {
         const { data: pending, error } = await supabase.rpc('client_visit_pending')
-        if (error || !pending) {
+        if (error) throw error
+        if (Array.isArray(pending) && !pending.some(v => String(v.id) === String(visitIdRef.current))) {
           // No documentation needed — let navigation proceed immediately
           blocker.proceed()
           return
@@ -95,9 +96,8 @@ export default function ClientVisitGuard({ clientId, tenantId }) {
         setChecked(false)
         setErrorMsg('')
       } catch (_) {
-        // If the RPC fails, default to allowing navigation so user isn't
-        // permanently trapped
-        blocker.proceed()
+        blocker.reset()
+        setErrorMsg('Could not verify account documentation. Please retry.')
       }
     }
 
@@ -110,9 +110,14 @@ export default function ClientVisitGuard({ clientId, tenantId }) {
     setBusy(true)
     setErrorMsg('')
     try {
+      if (!visitIdRef.current) {
+        setErrorMsg('Visit could not be verified. Return to the account and retry.')
+        setBusy(false)
+        return
+      }
       if (visitIdRef.current) {
         const { error } = await supabase.rpc('client_visit_acknowledge', {
-          p_visit_id: visitIdRef.current,
+          p_visit: visitIdRef.current,
         })
         if (error) {
           setErrorMsg('Could not record acknowledgment: ' + error.message)
