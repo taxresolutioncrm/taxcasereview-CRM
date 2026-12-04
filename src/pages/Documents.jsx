@@ -57,7 +57,7 @@ export default function Documents() {
   const [customFolders,setCustomFolders] = useState([])
   const [addingFolder, setAddingFolder]  = useState(false)
   const [newFolderName,setNewFolderName] = useState('')
-  const [viewMode,     setViewMode]      = useState(() => localStorage.getItem('docs_view') || 'grid') // 'grid' | 'list' | 'table'
+  const [viewMode,     setViewMode]      = useState(() => localStorage.getItem('docs_view') || 'list') // 'grid' | 'list' | 'table'
   const [sortCol,      setSortCol]       = useState('created_at')
   const [sortDir,      setSortDir]       = useState('desc')
   const [previewDoc,   setPreviewDoc]    = useState(null)
@@ -66,6 +66,17 @@ export default function Documents() {
   const [cardPreviewUrls,setCardPreviewUrls] = useState({})
   const [docPage,      setDocPage]      = useState(0)
   const [docTotal,     setDocTotal]     = useState(0)
+  const [recent, setRecent] = useState(false)
+  const [dateFrom,setDateFrom] = useState('')
+  const [dateTo,setDateTo] = useState('')
+  const [uploader,setUploader] = useState('')
+  const [loadingDocs,setLoadingDocs] = useState(true)
+  const [docError,setDocError] = useState('')
+  const requestRef = useRef(0)
+  const tenantRef = useRef(myTenantId)
+  const cutoff = () => { const d=new Date(); d.setDate(d.getDate()-7); return d.toISOString() }
+  const fmtTimestamp = d => d ? new Date(d).toLocaleString() : '—'
+  const uploaderName = d => d.uploaded_by || 'Not recorded'
   const DOC_PAGE_SIZE = 250
 
   function changeView(v) { setViewMode(v); localStorage.setItem('docs_view', v) }
@@ -86,17 +97,25 @@ export default function Documents() {
 
   const ALL_FOLDERS = [...(Array.isArray(ROOT_FOLDERS) ? ROOT_FOLDERS : []), ...customFolders]
 
-  useEffect(() => { loadReferenceData() }, [])
-  useEffect(() => { setDocPage(0) }, [clientFilter, folder, search, sortCol, sortDir])
-  useEffect(() => { loadDocuments() }, [clientFilter, folder, search, sortCol, sortDir, docPage, people.length])
+  useEffect(() => { tenantRef.current=myTenantId; ++requestRef.current; setDocs([]); setDocTotal(0); setCardPreviewUrls({}); setPeople([]); setPreviewDoc(null); setDocPage(0); if(myTenantId) loadReferenceData() }, [myTenantId])
+  useEffect(() => { setDocPage(0) }, [clientFilter, folder, search, sortCol, sortDir, recent, dateFrom, dateTo, uploader])
+  useEffect(() => { const timer=setTimeout(loadDocuments, search || uploader ? 250 : 0); return ()=>{clearTimeout(timer);++requestRef.current} }, [myTenantId, clientFilter, folder, search, sortCol, sortDir, docPage, people.length, recent,dateFrom,dateTo,uploader,viewMode])
 
   async function loadDocuments() {
-    const countMode = (!clientFilter && folder === 'All' && !String(search || '').trim()) ? 'planned' : 'exact'
+    const request=++requestRef.current
+    if(!myTenantId){setLoadingDocs(false);return}
+    setLoadingDocs(true);setDocError('')
+    try {
+    const countMode = (!recent && !dateFrom && !dateTo && !uploader && !clientFilter && folder === 'All' && !String(search || '').trim()) ? 'planned' : 'exact'
     let q = supabase.from('documents').select(
-      'id,tenant_id,name,client,client_id,docType,notes,file_url,file_name,file_size,storage_path,created_at',
+      'id,tenant_id,name,client,client_id,docType,notes,file_url,file_name,file_size,storage_path,created_at,uploaded_by',
       { count: countMode }
     )
-    if (myTenantId) q = q.eq('tenant_id', myTenantId)
+    q = q.eq('tenant_id', myTenantId)
+    if(recent || dateFrom) q=q.gte('created_at',dateFrom?new Date(dateFrom+'T00:00:00').toISOString():cutoff())
+    if(dateTo){const end=new Date(dateTo+'T00:00:00');end.setDate(end.getDate()+1);q=q.lt('created_at',end.toISOString())}
+    const who=uploader.trim().replace(/[,%()]/g,' ')
+    if(who)q=q.ilike('uploaded_by','%'+who+'%')
     if (clientFilter) {
       if (clientFilter.startsWith('client:')) q = q.eq('client_id', clientFilter.slice(7))
       else if (clientFilter.startsWith('lead:')) {
@@ -107,13 +126,17 @@ export default function Documents() {
     if (folder !== 'All') q = q.eq('docType', folder)
     const term = String(search || '').trim().replace(/[,%()]/g,' ')
     if (term) q = q.or(`name.ilike.%${term}%,client.ilike.%${term}%,notes.ilike.%${term}%`)
-    q = q.order(sortCol, { ascending: sortDir === 'asc' })
+    q = q.order(sortCol, { ascending: sortDir === 'asc', nullsFirst:false }).order('id',{ascending:true})
       .range(docPage * DOC_PAGE_SIZE, docPage * DOC_PAGE_SIZE + DOC_PAGE_SIZE - 1)
-    const { data: docsData, count } = await q
+    const { data: docsData, count,error } = await q
+    if(request!==requestRef.current)return
+    if(error)throw error
     const nextDocs = Array.isArray(docsData) ? docsData : []
     setDocs(nextDocs)
     setDocTotal(Number(count || 0))
-    loadCardPreviews(nextDocs).catch(()=>{})
+    if(viewMode==='grid') loadCardPreviews(nextDocs,request).catch(()=>{})
+    } catch(e){if(request===requestRef.current)setDocError(e?.message||'Request failed')}
+    finally{if(request===requestRef.current)setLoadingDocs(false)}
   }
 
   async function loadReferenceData() {
@@ -177,13 +200,13 @@ export default function Documents() {
       setPreviewLoading(false)
     }
   }
-  async function loadCardPreviews(rows) {
+  async function loadCardPreviews(rows,request) {
     const candidates=(rows||[]).filter(doc=>hasDocumentFile(doc) && ['pdf','image'].includes(docPreviewKind(doc))).slice(0,40)
     if(!candidates.length){ setCardPreviewUrls({}); return }
     const pairs=await Promise.all(candidates.map(async doc=>{
       try{return [doc.id,await resolveDocUrl(doc)]}catch{return [doc.id,'']}
     }))
-    setCardPreviewUrls(Object.fromEntries(pairs.filter(([,url])=>url)))
+    if(request===requestRef.current)setCardPreviewUrls(Object.fromEntries(pairs.filter(([,url])=>url)))
   }
 
   async function saveCustomFolder() {
@@ -225,6 +248,7 @@ export default function Documents() {
       fileUrl = signedData?.signedUrl || null; fileName = file.name || docName; fileSize = file.size
     }
     const { data: savedDoc, error } = await supabase.from('documents').insert([{
+      tenant_id:myTenantId,
       name: docName,
       client: entityName,
       clientname: entityName,
@@ -315,7 +339,8 @@ export default function Documents() {
   async function openDocument(doc) {
     if (!hasDocumentFile(doc)) { showToast('No file is attached to this document'); return }
     const tab = window.open('about:blank','_blank')
-    if (tab) tab.opener = null
+    if (!tab){showToast('Allow pop-ups to open documents');return}
+    tab.opener = null
     try {
       const url = previewDoc?.id===doc?.id && previewUrl ? previewUrl : await resolveDocUrl(doc)
       if (!url) throw new Error('Document URL unavailable')
@@ -327,6 +352,8 @@ export default function Documents() {
     }
   }
 
+  function openLabel(d,label,icon=false){return hasDocumentFile(d)?<button type="button" aria-label={'Open '+docDisplayName(d)} onClick={()=>openDocument(d)} style={{border:0,background:'transparent',color:'var(--tx)',fontWeight:700,fontSize:icon?22:'inherit',padding:0,cursor:'pointer',textAlign:'left',textDecoration:icon?'none':'underline',overflowWrap:'anywhere'}}>{label}</button>:<span>{label}</span>}
+  function clientLink(d){return d.client_id?<button className="btn sm" onClick={()=>navigate('/clients/'+encodeURIComponent(d.client_id))}>Client</button>:null}
   const filtered = docs
   const selectedClient = people.find(p => p.key === clientFilter && p.type === 'client')
 
@@ -349,6 +376,8 @@ export default function Documents() {
       </div>
 
       <div className="card" style={{marginBottom:16}}>
+        <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:12}}><button className={'btn '+(!recent?'primary':'')} onClick={()=>{setRecent(false);setDateFrom('');setDateTo('');setUploader('')}}>All Documents</button><button className={'btn '+(recent?'primary':'')} onClick={()=>{setRecent(true);setDateFrom('');setDateTo('');setUploader('');setFolder('All');setClientFilter('');setSearch('');setSortCol('created_at');setSortDir('desc');changeView('list')}}>Recently Uploaded</button></div>
+        {recent&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}><label>From <input type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)}/></label><label>To <input type="date" value={dateTo} onChange={e=>setDateTo(e.target.value)}/></label><input className="input" aria-label="Uploader" placeholder="Filter by uploader" value={uploader} onChange={e=>setUploader(e.target.value)}/><button className="btn sm" onClick={()=>{setDateFrom('');setDateTo('');setUploader('');setSearch('');setClientFilter('');setFolder('All');setSortCol('created_at');setSortDir('desc');setDocPage(0)}}>Reset Filters</button><span>{loadingDocs?'Loading…':docTotal+' matching documents'}</span></div>}
         <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
           <input className="input" placeholder="Search documents…" value={search} onChange={e=>setSearch(e.target.value)} style={{maxWidth:280}} />
           <select className="select" value={clientFilter} onChange={e=>setClientFilter(e.target.value)} style={{maxWidth:220}}>
@@ -381,31 +410,33 @@ export default function Documents() {
         </div>
       )}
 
-      {filtered.length===0 ? (
+      {docError&&<div role="alert" className="card" style={{marginBottom:12}}><strong>Could not load documents.</strong><p>The request failed. This does not mean documents are missing.</p><button className="btn" onClick={loadDocuments}>Retry</button></div>}
+      {loadingDocs&&<p role="status">Loading documents…</p>}
+      {filtered.length===0 ? (!loadingDocs&&!docError&&(
         <div className="card" style={{textAlign:'center',padding:48,color:'var(--t3)'}}>
           <div style={{fontSize:40,marginBottom:12}}>📁</div>
           <div style={{fontWeight:700,color:'var(--tx)',marginBottom:6}}>No documents found</div>
           <div style={{fontSize:13}}>Upload your first document to get started.</div>
         </div>
-      ) : viewMode === 'table' ? (
+      )) : viewMode === 'table' ? (
         <div className="card" style={{padding:0,overflow:'hidden'}}>
           <table className="data-table"><thead><tr>
             {[['name','Name'],['client','Client / Lead'],['docType','Folder'],['file_size','Size'],['created_at','Date']].map(([col,label])=><th key={col} onClick={()=>toggleSort(col)} style={{cursor:'pointer'}}>{label} {sortCol===col?(sortDir==='asc'?'↑':'↓'):''}</th>)}
             <th>Actions</th>
           </tr></thead><tbody>
             {filtered.map(d=><tr key={d.id}>
-              <td><span style={{marginRight:8}}>{fileIcon(d.file_name)}</span><strong>{d.name || 'Untitled document'}</strong></td>
-              <td>{d.client||'—'}</td><td>{d.docType||'—'}</td><td>{fmtSize(d.file_size)}</td><td>{fmtDate(d.created_at)}</td>
-              <td><div style={{display:'flex',gap:5}}>{hasDocumentFile(d)&&<><button className="btn sm" onClick={()=>openDocument(d)}>Open</button><button className="btn sm" disabled={analyzingId===d.id} onClick={()=>analyzeDocument(d)}>{analyzingId===d.id?'Analyzing…':'✦ AI Analyze'}</button></>}<button className="btn sm" onClick={()=>addNote(d)}>✏️</button>{isAdmin&&<button className="btn sm danger" onClick={()=>setConfirmDel(d)}>🗑</button>}</div></td>
+              <td>{openLabel(d,fileIcon(d.file_name),true)} {' '}{openLabel(d,d.name||'Untitled document')}</td>
+              <td>{d.client||'—'}</td><td>{d.docType||'—'}</td><td>{fmtSize(d.file_size)}</td><td>{fmtTimestamp(d.created_at)}<div>Uploaded by: {uploaderName(d)}</div>{clientLink(d)}</td>
+              <td><div style={{display:'flex',gap:5}}>{hasDocumentFile(d)&&<><button className="btn sm" onClick={()=>previewDocument(d)}>Preview</button><button className="btn sm" onClick={()=>openDocument(d)}>Open</button><button className="btn sm" disabled={analyzingId===d.id} onClick={()=>analyzeDocument(d)}>{analyzingId===d.id?'Analyzing…':'✦ AI Analyze'}</button></>}<button className="btn sm" onClick={()=>addNote(d)}>✏️</button>{isAdmin&&<button className="btn sm danger" onClick={()=>setConfirmDel(d)}>🗑</button>}</div></td>
             </tr>)}
           </tbody></table>
         </div>
       ) : viewMode === 'list' ? (
         <div style={{display:'flex',flexDirection:'column',gap:6}}>
-          {filtered.map(d=><div key={d.id} className="card" style={{padding:'10px 14px',display:'flex',alignItems:'center',gap:12}}>
-            <span style={{fontSize:24}}>{fileIcon(d.file_name)}</span>
-            <div style={{flex:1,minWidth:0}}><div style={{fontWeight:700,color:'var(--tx)'}}>{d.name || 'Untitled document'}</div><div style={{fontSize:11,color:'var(--t3)'}}>{d.client||'General'} · {d.docType||'Unfiled'} · {fmtSize(d.file_size)} · {fmtDate(d.created_at)}</div></div>
-            {hasDocumentFile(d)&&<><button className="btn sm" onClick={()=>openDocument(d)}>Open</button><button className="btn sm" disabled={analyzingId===d.id} onClick={()=>analyzeDocument(d)}>{analyzingId===d.id?'Analyzing…':'✦ AI Analyze'}</button></>}
+          {filtered.map(d=><div key={d.id} className="card" style={{padding:'10px 14px',display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+            {openLabel(d,fileIcon(d.file_name),true)}
+            <div style={{flex:1,minWidth:0}}><div style={{fontWeight:700,color:'var(--tx)'}}>{openLabel(d,d.name||'Untitled document')}</div><div style={{fontSize:11,color:'var(--t3)'}}>{d.client||'General'} · {d.docType||'Unfiled'} · {fmtSize(d.file_size)} · {fmtTimestamp(d.created_at)} · Uploaded by: {uploaderName(d)}</div>{clientLink(d)}</div>
+            {hasDocumentFile(d)&&<><button className="btn sm" onClick={()=>previewDocument(d)}>Preview</button><button className="btn sm" onClick={()=>openDocument(d)}>Open</button><button className="btn sm" disabled={analyzingId===d.id} onClick={()=>analyzeDocument(d)}>{analyzingId===d.id?'Analyzing…':'✦ AI Analyze'}</button></>}
             <button className="btn sm" onClick={()=>addNote(d)}>✏️</button>
             {isAdmin&&<button className="btn sm danger" onClick={()=>setConfirmDel(d)}>🗑</button>}
           </div>)}
@@ -419,8 +450,8 @@ export default function Documents() {
             return (
               <div key={doc.id} style={{minWidth:0}}>
                 <div style={{display:'flex',alignItems:'baseline',justifyContent:'space-between',gap:8,marginBottom:6}}>
-                  <div style={{fontSize:12,fontWeight:800,color:'var(--tx)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{doc.name||docDisplayName(doc)}</div>
-                  <div style={{fontSize:11,fontWeight:700,color:'var(--t3)',whiteSpace:'nowrap'}}>{fmtDate(doc.created_at)}</div>
+                  <div style={{fontSize:12,fontWeight:800,color:'var(--tx)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{openLabel(doc,doc.name||docDisplayName(doc))}</div>
+                  <div style={{fontSize:11,fontWeight:700,color:'var(--t3)',whiteSpace:'nowrap'}}>{fmtTimestamp(doc.created_at)}</div>
                 </div>
                 <div style={{border:'1px solid var(--br)',borderRadius:4,overflow:'hidden',background:'#fff',boxShadow:'0 1px 2px rgba(0,0,0,.08)'}}>
                   <div style={{height:28,display:'flex',alignItems:'center',gap:7,padding:'0 9px',background:'#69b8ee',color:'#fff',fontSize:10,fontWeight:800}}>
@@ -428,7 +459,7 @@ export default function Documents() {
                     <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{doc.docType||'Document'}</span>
                     <span style={{marginLeft:'auto',fontSize:10}}>{docExt(doc).toUpperCase()}</span>
                   </div>
-                  <button type="button" onClick={()=>previewDocument(doc)} disabled={!hasDocumentFile(doc)} style={{display:'block',width:'100%',height:295,padding:0,border:0,background:'#fff',cursor:hasDocumentFile(doc)?'pointer':'default',position:'relative',overflow:'hidden'}}>
+                  <button type="button" onClick={()=>openDocument(doc)} disabled={!hasDocumentFile(doc)} style={{display:'block',width:'100%',height:295,padding:0,border:0,background:'#fff',cursor:hasDocumentFile(doc)?'pointer':'default',position:'relative',overflow:'hidden'}}>
                     {isPdf&&cardUrl ? (
                       <iframe src={cardUrl+'#toolbar=0&navpanes=0&scrollbar=0&page=1&view=FitH'} title={'Document thumbnail '+doc.id} style={{width:'100%',height:'100%',border:0,pointerEvents:'none',background:'#fff'}}/>
                     ) : isImage&&cardUrl ? (
@@ -445,7 +476,8 @@ export default function Documents() {
                     <span style={{marginLeft:'auto'}}>{doc.file_size?fmtSize(doc.file_size):''}</span>
                   </div>
                 </div>
-                <div style={{display:'flex',alignItems:'center',gap:5,marginTop:7,flexWrap:'wrap'}}>
+                <div style={{fontSize:11,color:'var(--t3)'}}>Uploaded by: {uploaderName(doc)}</div>
+                <div style={{display:'flex',alignItems:'center',gap:5,marginTop:7,flexWrap:'wrap'}}>{clientLink(doc)}
                   {hasDocumentFile(doc)&&<>
                     <button className="btn sm" style={{fontSize:10,padding:'4px 7px'}} onClick={()=>previewDocument(doc)}>Preview</button>
                     <button className="btn sm" style={{fontSize:10,padding:'4px 7px'}} onClick={()=>openDocument(doc)}>Open ↗</button>
