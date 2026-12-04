@@ -2,6 +2,7 @@ import { validateFile, maybeCompressImage } from '../lib/uploadUtils'
 import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../context/AppContext'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useCall } from '../context/CallContext'
 import { FIRM } from '../lib/firmBranding'
 import { useWebRTCRoom } from '../lib/webrtcRoom'
@@ -90,6 +91,14 @@ function ChatAttachmentLink({ url, name }) {
 }
 
 export default function Chat({ embedded = false } = {}) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  function closeFullChat() {
+    const target = location.state?.chatReturn
+    if (target && typeof target.pathname === 'string' && target.pathname.startsWith('/') && !target.pathname.startsWith('//') && target.pathname !== '/chat') {
+      navigate({pathname:target.pathname,search:target.search || '',hash:target.hash || ''},{replace:true})
+    } else navigate('/',{replace:true})
+  }
   const { user, role } = useApp()
   const { calling, active: activeCall } = useCall()
   const canManageChannels = ['Super Admin','Admin'].includes(role)
@@ -941,6 +950,7 @@ export default function Chat({ embedded = false } = {}) {
   return (
     <div style={{ position: 'absolute', inset: 0, display: 'flex', background: 'var(--bg)', overflow: 'hidden', flexDirection: 'column' }}>
 
+      {!embedded && <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,padding:'8px 14px',background:'var(--nav)',borderBottom:'1px solid var(--br)',flexShrink:0}}><strong style={{color:'var(--tx)',fontSize:14}}>Team Chat</strong><button type="button" className="btn" aria-label="Close full-page Team Chat" onClick={closeFullChat} style={{minHeight:36,display:'inline-flex',alignItems:'center',gap:6}}>× Close</button></div>}
       {chatToast && (
         <div style={{ position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)', background: 'var(--s2)', border: '1px solid #f87171', color: '#fca5a5', padding: '10px 18px', borderRadius: 8, fontSize: 13, fontWeight: 600, zIndex: 1100, boxShadow: '0 8px 24px rgba(0,0,0,.4)' }}>{chatToast}</div>
       )}
