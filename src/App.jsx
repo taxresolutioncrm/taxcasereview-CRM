@@ -214,6 +214,7 @@ const Dialer        = lazyWithRecovery('Dialer', () => import('./pages/Dialer'))
 const AIGovernmentCalls = lazyWithRecovery('AIGovernmentCalls', () => import('./pages/AIGovernmentCalls'))
 const loadTeamChat = () => import('./pages/Chat')
 const Chat = lazyWithRecovery('Chat', loadTeamChat)
+const ClientVisitAudit = lazyWithRecovery('ClientVisitAudit', () => import('./pages/ClientVisitAudit'))
 const Books         = lazyWithRecovery('Books', () => import('./pages/Books'))
 const FormaCorp     = lazyWithRecovery('FormaCorp', () => import('./pages/FormaCorp'))
 const Fax           = lazyWithRecovery('Fax', () => import('./pages/Fax'))
@@ -384,6 +385,7 @@ function Shell() {
             <Route path="/sales-board" element={officeDepartments.includes('sales') ? <SharedSalesBoard /> : <Navigate to="/" replace />} />
             <Route path="/sales-commissions" element={officeDepartments.includes('sales') ? <SharedSalesCommissions /> : <Navigate to="/" replace />} />
             <Route path="/sales-settings" element={officeDepartments.includes('sales') ? <SharedSalesAdmin /> : <Navigate to="/" replace />} />
+            <Route path="/visit-audit" element={<ClientVisitAudit />} />
             <Route path="/clients"     element={<Guard section="clients"><Clients /></Guard>} />
             <Route path="/clients/:id" element={<Guard section="clients"><Clients /></Guard>} />
             <Route path="/cases"       element={<Guard section="cases"><Cases /></Guard>} />

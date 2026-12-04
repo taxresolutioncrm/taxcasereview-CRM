@@ -39,7 +39,7 @@ const FOCUSED_COMMON_PATHS = new Set([
   '/', '/leads', '/clients', '/email', '/calendar', '/tasks', '/dialer',
   '/sales-deals', '/sales-board', '/sales-commissions', '/sales-settings', '/book-wip',
   '/sms', '/fax', '/documents', '/esign', '/invoices', '/payments',
-  '/employees', '/settings', '/reports', '/workflows',
+  '/employees', '/settings', '/reports', '/workflows', '/visit-audit',
 ])
 const HR_TIME_PATHS = new Set(['/kiosk','/employee','/timeclock','/timeoff','/activity-report'])
 const HR_PAYROLL_PATHS = new Set(['/payroll'])

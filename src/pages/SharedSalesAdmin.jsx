@@ -27,6 +27,7 @@ export default function SharedSalesAdmin(){
    const {data,error}=await fn()
    if(error||data!==true)throw new Error(error?.message||'Save not acknowledged by server')
    setNotice('Saved. Office-specific access and rates remain isolated.')
+   window.dispatchEvent(new CustomEvent('shared-sales-access-changed'))
   }catch(e){setNotice('Not saved: '+e.message)}
   finally{saving.current=false;setBusy('')}
  }

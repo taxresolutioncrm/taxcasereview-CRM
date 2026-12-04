@@ -284,6 +284,20 @@ const MANUAL_SECTIONS = [
     ]
   },
 
+  {
+    id: 'visit-audit', icon: '📋', label: 'Visit Documentation', category: 'Client Pipeline',
+    title: 'Account Documentation & Visit Audit',
+    content: [
+      { type: 'lead', text: 'When account documentation is enabled for your office, the CRM tracks client account visits and checks for documentation before leaving the account.' },
+      { type: 'steps', items: [
+        { title: 'Document the account visit', desc: 'Record a case note or qualifying time and billing entry for the current client. If prompted when leaving, review the documentation and use the confirmation only if all relevant activity is documented.' },
+        { title: 'Return to Account', desc: 'If documentation is incomplete, return to the account and finish it before leaving.' },
+        { title: 'Visit Documentation audit', desc: 'Authorized office administrators can open Visit Documentation, filter by date, employee or completion method, refresh the report and export the visible records to CSV.' },
+      ] },
+      { type: 'warn', text: 'A manual acknowledgment is not the same as a verified note or billing entry. Visit records and reports must remain within the active office.' },
+    ]
+  },
+
   // ─── BUSINESS FORMATION ────────────────────────────────────────────────────
   {
     id: 'formacorp', icon: '🏛️', label: 'FormaCorp', category: 'Business Formation',

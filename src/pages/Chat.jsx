@@ -348,7 +348,7 @@ export default function Chat({ embedded = false } = {}) {
     const op = el.style.padding, oo = el.style.overflow, oh = el.style.height, opos = el.style.position
     el.style.padding = '0'; el.style.overflow = 'hidden'; el.style.height = '100%'; el.style.position = 'relative'
     return () => { el.style.padding = op; el.style.overflow = oo; el.style.height = oh; el.style.position = opos }
-  }, [])
+  }, [embedded])
 
   // ── Presence: online + live call/huddle state (Slack-style) ──
   useEffect(() => {

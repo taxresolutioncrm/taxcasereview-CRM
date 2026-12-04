@@ -26,12 +26,14 @@ import TimeEntry from './TimeEntry'
 import { useAutoClientWorkTracking } from '../hooks/useAutoClientWorkTracking'
 import ClientActivityReport from './ClientActivityReport'
 import OrganizerView from '../components/OrganizerView'
-import { supabase } from '../lib/supabase'
+import { supabase, SUPABASE_URL } from '../lib/supabase'
+import * as tus from 'tus-js-client'
 import { triggerWorkflow, applyWorkflowTemplate } from '../lib/triggerWorkflow'
 import { useApp } from '../context/AppContext'
 import { useCall } from '../context/CallContext'
 import { generateAddendum, sendAddendumForSignature } from '../lib/docUtils'
 import ChargeResolutionFeeModal from '../components/ChargeResolutionFeeModal'
+import ClientVisitGuard from '../components/ClientVisitGuard'
 import { RESOLUTION_SERVICES, resolveStateFormUrl } from '../lib/irsFormUtils'
 import { generatePOACoverLetterPdf } from '../lib/irsFormUtils'
 import { SMS_TEMPLATES, applySmsTemplate } from '../lib/smsTemplates'
@@ -1044,7 +1046,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     const allowed=/\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png|tif|tiff)$/i
     for(const f of incoming){
       if(!allowed.test(f.name||'')){failures.push({key:`${f.name}-${f.size}`,name:f.name,status:'failed',message:'Unsupported file type'});continue}
-      if(Number(f.size||0)>50*1024*1024){failures.push({key:`${f.name}-${f.size}`,name:f.name,status:'failed',message:'File exceeds 50 MB'});continue}
+      if(Number(f.size||0)>100*1024*1024){failures.push({key:`${f.name}-${f.size}`,name:f.name,status:'failed',message:'File exceeds 100 MB'});continue}
       valid.push(f)
     }
     setFiles(prev=>{
@@ -1136,10 +1138,46 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         setResult(key,{name:selectedFile.name,status:'uploading',message:'Uploading…'})
         const safeFileName=String(selectedFile.name||'document').replace(/[^a-zA-Z0-9._-]+/g,'-')
         const path=`${tenantId}/docs/${ownerKey}/${folderKey}/${hash.slice(0,16)}_${safeFileName}`
-        const {error:upErr}=await supabase.storage.from('documents').upload(path,selectedFile,{
-          upsert:false,
-          contentType:selectedFile.type||'application/octet-stream',
-        })
+        let upErr=null
+        if(selectedFile.size>6*1024*1024){
+          // TUS resumable upload for files > 6 MB
+          const {data:{session}}=await supabase.auth.getSession()
+          await new Promise((resolve,reject)=>{
+            const upload=new tus.Upload(selectedFile,{
+              endpoint:`${SUPABASE_URL}/storage/v1/upload/resumable`,
+              retryDelays:[0,3000,5000,10000,20000],
+              headers:{
+                authorization:`Bearer ${session.access_token}`,
+                'x-upsert':'false',
+              },
+              uploadDataDuringCreation:true,
+              removeFingerprintOnSuccess:true,
+              metadata:{
+                bucketName:'documents',
+                objectName:path,
+                contentType:selectedFile.type||'application/octet-stream',
+                cacheControl:'3600',
+              },
+              chunkSize:6*1024*1024,
+              onError:(err)=>{upErr=err;reject(err)},
+              onProgress:(bytesUploaded,bytesTotal)=>{
+                const pct=Math.round((bytesUploaded/bytesTotal)*100)
+                setResult(key,{name:selectedFile.name,status:'uploading',message:`Uploading… ${pct}%`})
+              },
+              onSuccess:resolve,
+            })
+            upload.findPreviousUploads().then(prev=>{
+              if(prev.length) upload.resumeFromPreviousUpload(prev[0])
+              upload.start()
+            })
+          }).catch(()=>{})
+        }else{
+          const {error:e}=await supabase.storage.from('documents').upload(path,selectedFile,{
+            upsert:false,
+            contentType:selectedFile.type||'application/octet-stream',
+          })
+          upErr=e
+        }
         if(upErr){
           if(/already exists|duplicate/i.test(upErr.message||'')){
             duplicateCount++;knownHashes.add(hash)
@@ -1197,6 +1235,101 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
       setFiles([])
       if(fileRef.current) fileRef.current.value=''
     }
+  }
+
+  async function retryFile(file) {
+    if (!canUpload || !tenantId || !clientId) return
+    setSaving(true)
+    setBatchProgress({done:0,total:1})
+    const folderKey=String(form.folderId || form.docType || 'Other').replace(/[^a-zA-Z0-9._-]+/g,'-')
+    const ownerKey=String(clientId)
+    const batchId=crypto.randomUUID?.() || `retry-${Date.now()}`
+    const key=`${file.name}|${file.size}|${file.lastModified}`
+    setResult(key,{name:file.name,status:'hashing',message:'Checking for duplicates…'})
+    try{
+      const hash=await sha256(file)
+      const {data:existing}=await supabase.from('documents')
+        .select('id').eq('tenant_id',tenantId).eq('client_id',String(clientId))
+        .eq('file_hash',hash).limit(1)
+      if(existing?.length){
+        setResult(key,{name:file.name,status:'duplicate',message:'Already filed in this client folder'})
+        setBatchProgress({done:1,total:1});setSaving(false);return
+      }
+      setResult(key,{name:file.name,status:'uploading',message:'Uploading…'})
+      const safeFileName=String(file.name||'document').replace(/[^a-zA-Z0-9._-]+/g,'-')
+      const path=`${tenantId}/docs/${ownerKey}/${folderKey}/${hash.slice(0,16)}_${safeFileName}`
+      let upErr=null
+      if(file.size>6*1024*1024){
+        const {data:{session}}=await supabase.auth.getSession()
+        await new Promise((resolve,reject)=>{
+          const upload=new tus.Upload(file,{
+            endpoint:`${SUPABASE_URL}/storage/v1/upload/resumable`,
+            retryDelays:[0,3000,5000,10000,20000],
+            headers:{
+              authorization:`Bearer ${session.access_token}`,
+              'x-upsert':'false',
+            },
+            uploadDataDuringCreation:true,
+            removeFingerprintOnSuccess:true,
+            metadata:{
+              bucketName:'documents',
+              objectName:path,
+              contentType:file.type||'application/octet-stream',
+              cacheControl:'3600',
+            },
+            chunkSize:6*1024*1024,
+            onError:(err)=>{upErr=err;reject(err)},
+            onProgress:(bytesUploaded,bytesTotal)=>{
+              const pct=Math.round((bytesUploaded/bytesTotal)*100)
+              setResult(key,{name:file.name,status:'uploading',message:`Uploading… ${pct}%`})
+            },
+            onSuccess:resolve,
+          })
+          upload.findPreviousUploads().then(prev=>{
+            if(prev.length) upload.resumeFromPreviousUpload(prev[0])
+            upload.start()
+          })
+        }).catch(()=>{})
+      }else{
+        const {error:e}=await supabase.storage.from('documents').upload(path,file,{
+          upsert:false,
+          contentType:file.type||'application/octet-stream',
+        })
+        upErr=e
+      }
+      if(upErr){
+        if(/already exists|duplicate/i.test(upErr.message||'')){
+          setResult(key,{name:file.name,status:'duplicate',message:'Already uploaded'})
+          setBatchProgress({done:1,total:1});setSaving(false);return
+        }
+        throw upErr
+      }
+      const displayName=String(file.name||'Document').replace(/\.[^.]+$/,'') || file.name
+      const {error:insertErr}=await supabase.from('documents').insert([{
+        tenant_id:tenantId,name:displayName,client:clientName,clientname:clientName,
+        client_id:String(clientId),
+        docType:form.folderId?(customFolders.find(f=>f.id===form.folderId)?.name||'Custom Folder'):form.docType,
+        client_document_folder_id:form.folderId||null,
+        notes:form.notes,file_url:`storage://documents/${path}`,
+        file_name:file.name,original_file_name:file.name,storage_path:path,
+        file_size:file.size,file_hash:hash,upload_batch_id:batchId,
+        created_at:new Date().toISOString(),
+      }])
+      if(insertErr){
+        await supabase.storage.from('documents').remove([path]).catch(()=>{})
+        if(insertErr.code==='23505'){setResult(key,{name:file.name,status:'duplicate',message:'Duplicate prevented'})}
+        else throw insertErr
+      }else{
+        setResult(key,{name:file.name,status:'success',message:`Filed`})
+        await loadDocs()
+        if(onLogged) await onLogged(`📁 Re-uploaded document: ${file.name}`)
+        showToast('Retry succeeded')
+      }
+    }catch(e){
+      setResult(key,{name:file.name,status:'failed',message:e?.message||'Upload failed'})
+    }
+    setBatchProgress({done:1,total:1})
+    setSaving(false)
   }
 
   async function openClientDoc(doc) {
@@ -1311,7 +1444,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
                 onDragLeave={e=>e.currentTarget.style.borderColor='var(--br)'}
                 onDrop={e=>{e.preventDefault();e.stopPropagation();chooseFiles(e.dataTransfer.files);e.currentTarget.style.borderColor='var(--br)'}}>
                 <div style={{fontSize:12,color:'var(--t2)',fontWeight:700}}>📎 Drop multiple files here or click to browse</div>
-                <div style={{fontSize:10,color:'var(--t3)',marginTop:4}}>PDF, Word, Excel, JPG/PNG/TIFF · 50 MB max each</div>
+                <div style={{fontSize:10,color:'var(--t3)',marginTop:4}}>PDF, Word, Excel, JPG/PNG/TIFF · 100 MB max each</div>
                 <input ref={fileRef} type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.tif,.tiff" style={{display:'none'}} onChange={e=>chooseFiles(e.target.files)}/>
               </div>
 
@@ -1326,6 +1459,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
                       <span style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={f.name}>{f.name}</span>
                       <span style={{color:'var(--t3)',flexShrink:0}}>{fmt(f.size)}</span>
                       {result&&<span style={{color:statusColor,fontWeight:700,flexShrink:0}}>{result.message}</span>}
+                      {!saving&&result?.status==='failed'&&<button type="button" className="btn sec" style={{fontSize:9,padding:'2px 5px',color:'var(--blue)'}} onClick={()=>retryFile(f)}>↺ Retry</button>}
                       {!saving&&<button type="button" className="btn sec" style={{fontSize:9,padding:'2px 5px'}} onClick={()=>setFiles(prev=>prev.filter(x=>x!==f))}>Remove</button>}
                     </div>
                   })}
@@ -2826,6 +2960,8 @@ export default function Clients() {
 
     return (
       <div style={{maxWidth:960,margin:'0 auto'}}>
+        {/* Account documentation guard — intercepts navigation until employee confirms visit notes */}
+        <ClientVisitGuard clientId={c.id} tenantId={myTenantId} />
         {toast&&<div className="toast show">{toast}</div>}
 
         {/* Back + top actions */}

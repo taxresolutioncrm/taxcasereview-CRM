@@ -136,7 +136,8 @@ const SECTIONS = [
     label: 'Firm',
     items: [
       { path: '/employees', icon: EmpIcon,     label: 'Employees',     section: 'employees' },
-      { path: '/reports',   icon: BarIcon,     label: 'Reports',       section: 'reports' },
+      { path: '/reports',      icon: BarIcon,  label: 'Reports',              section: 'reports' },
+      { path: '/visit-audit',  icon: BarIcon,  label: 'Visit Documentation',  salesRight: 'office_admin' },
       { path: '/workflows', icon: GearIcon,    label: 'Workflows',     section: 'workflows' },
       { path: '/settings',  icon: GearIcon,    label: 'Settings',      section: 'settings' },
     ]
@@ -229,6 +230,18 @@ export default function Sidebar({ onChatUnreadChange, chatPanelOpen = false } = 
     }).catch(()=>{if(!cancelled)setSalesPermissions({})})
     return () => {cancelled=true}
   }, [myTenantId,user?.email])
+
+  // Re-fetch sales permissions when an admin saves changes on the Sales Settings page.
+  useEffect(() => {
+    if (!myTenantId || !user?.email) return
+    function handleSalesAccessChanged() {
+      supabase.rpc('shared_sales_my_access').then(({data,error})=>{
+        setSalesPermissions(!error&&data?data:{})
+      }).catch(()=>{})
+    }
+    window.addEventListener('shared-sales-access-changed', handleSalesAccessChanged)
+    return () => window.removeEventListener('shared-sales-access-changed', handleSalesAccessChanged)
+  }, [myTenantId, user?.email])
 
   const [openKey, setOpenKey] = useState('clientwork')
 
