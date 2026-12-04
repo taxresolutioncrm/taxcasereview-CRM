@@ -46,7 +46,6 @@ const SECTIONS = [
     items: [
       { path: '/',          icon: GridIcon,    label: 'Home',     section: null },
       { path: '/email',     icon: EmailIcon,   label: 'Email',         badge: 'email',    section: 'email' },
-      { path: '/chat',      icon: ChatIcon,    label: 'Team Chat',     badge: 'chat',     section: 'chat' },
       { path: '/calendar',  icon: CalIcon,     label: 'Calendar',      badge: 'calendar', section: 'calendar' },
       { path: '/tasks',     icon: TaskIcon,    label: 'Tasks',         badge: 'tasks',    section: 'tasks' },
       { path: '/dialer',    icon: DialIcon,    label: 'Dialer',        badge: 'voicemails', section: 'dialer' },
