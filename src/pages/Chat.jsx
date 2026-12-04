@@ -89,7 +89,7 @@ function ChatAttachmentLink({ url, name }) {
   )
 }
 
-export default function Chat({ embedded = false }) {
+export default function Chat({ embedded = false } = {}) {
   const { user, role } = useApp()
   const { calling, active: activeCall } = useCall()
   const canManageChannels = ['Super Admin','Admin'].includes(role)
@@ -341,8 +341,6 @@ export default function Chat({ embedded = false }) {
   }, [])
 
   // ── escape page-content padding ──
-  // Guard: must NOT run when Chat is embedded in the floating panel — it would
-  // mutate the host page's layout styles and cause visual regressions.
   useEffect(() => {
     if (embedded) return
     const el = document.querySelector('.page-content')
@@ -546,7 +544,9 @@ export default function Chat({ embedded = false }) {
     return () => window.removeEventListener('click', close)
   }, [chanMenu])
 
+  const messageRequest = useRef(0)
   const loadMessages = useCallback(async (silent = false) => {
+    const request = ++messageRequest.current
     if (!silent) setLoading(true)
     let data, error
     if (!isChannel && active.empId) {
@@ -571,11 +571,12 @@ export default function Chat({ embedded = false }) {
         .order('created_at', { ascending: true }).limit(300)
       data = res.data; error = res.error
     }
-    if (!silent) setLoading(false)
+    if (request !== messageRequest.current) return
+    setLoading(false)
     if (error) {
       if (!silent) setMessages([{ id: 'sys', isSystem: true, text:
         error.code === '42P01'
-          ? 'The chat_messages table is missing. Contact your administrator to run the initial database migration for Team Chat.'
+          ? 'Team Chat is temporarily unavailable. Contact your CRM administrator.'
           : 'Error: ' + error.message
       }])
       return
@@ -584,6 +585,7 @@ export default function Chat({ embedded = false }) {
   }, [channelId, isChannel, active.empId, active.name, myEmpId, myName])
 
   useEffect(() => {
+    setMessages([])
     loadMessages(); inputRef.current?.focus()
     // Realtime subscription: new messages appear instantly without waiting for the poller.
     // The channel name includes channelId so it rebuilds automatically when switching conversations.
@@ -596,6 +598,7 @@ export default function Chat({ embedded = false }) {
     clearInterval(pollerRef.current)
     pollerRef.current = setInterval(() => loadMessages(true), 60000)
     return () => {
+      ++messageRequest.current
       clearInterval(pollerRef.current)
       supabase.removeChannel(rt)
     }
@@ -930,7 +933,7 @@ export default function Chat({ embedded = false }) {
   }
 
   const s = {
-    sidebar: { width: 240, flexShrink: 0, background: 'var(--nav)', borderRight: '1px solid var(--br)', display: 'flex', flexDirection: 'column', overflowY: 'auto', overflowX: 'hidden' },
+    sidebar: { width: embedded ? 260 : 240, minHeight: 0, flexShrink: 0, background: 'var(--nav)', borderRight: '1px solid var(--br)', display: 'flex', flexDirection: 'column', overflowY: 'auto', overflowX: 'hidden' },
     sectionHeader: { padding: '8px 16px 4px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.07em', color: 'var(--t3)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
     chanRow: (active) => ({ padding: '4px 12px 4px 16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, borderRadius: 6, margin: '1px 6px', background: active ? 'rgba(79,142,247,.18)' : 'transparent', color: active ? 'var(--tx)' : 'var(--t2)', fontWeight: active ? 600 : 400, fontSize: 14, transition: 'background .1s' }),
   }

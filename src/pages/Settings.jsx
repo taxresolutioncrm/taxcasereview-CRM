@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import BookingSettings from '../components/BookingSettings'
+import SalesUserPermissions from '../components/settings/SalesUserPermissions'
 import OfficeDepartmentsSettings from '../components/settings/OfficeDepartmentsSettings'
 import MfaSecuritySettings from '../components/settings/MfaSecuritySettings'
 import { useApp } from '../context/AppContext'
@@ -21,7 +22,7 @@ export default function Settings() {
   const isPrivileged = ['Super Admin','Admin'].includes(role)
   const isNashville = myTenantId === NASHVILLE_TENANT_ID
   const isPlatformOwner = Boolean(user?.id && PLATFORM_OWNER_EMAILS.has(String(user.email||'').toLowerCase())) && !isNashville
-  const [tab, setTab] = useState(new URLSearchParams(window.location.search).get('reset_password') === '1' ? 'security' : (isPrivileged ? 'firm' : 'mysignature'))
+  const [tab, setTab] = useState(new URLSearchParams(window.location.search).get('reset_password') === '1' ? 'security' : (isPrivileged ? (new URLSearchParams(window.location.search).get('tab') === 'users' ? 'users' : 'firm') : 'mysignature'))
   const [saving, setSaving] = useState(false)
   const [logoUrl, setLogoUrl] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -1345,6 +1346,7 @@ export default function Settings() {
             <div style={{ color:'var(--t3)', fontSize:12, marginTop:14 }}>
               To add or remove team members, go to <strong>Employees</strong> in the sidebar.
             </div>
+            <SalesUserPermissions key={myTenantId+':'+user?.id} tenantId={myTenantId} userId={user?.id} />
           </div>
         </div>
       )}

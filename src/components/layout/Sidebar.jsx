@@ -54,16 +54,6 @@ const SECTIONS = [
     ]
   },
   {
-    key: 'clientwork',
-    label: 'Client Work',
-    items: [
-      { path: '/clients',   icon: ClientIcon,  label: 'Clients',       badge: 'clients',   section: 'clients' },
-      { path: '/email-blast', icon: EmailIcon, label: 'Email Blast', section: 'email' },
-      { path: '/cases',     icon: CaseIcon,    label: 'Cases',         badge: 'cases',     section: 'cases' },
-      { path: '/deadlines', icon: ClockIcon,   label: 'Deadlines',     badge: 'deadlines', badgeWarn: true, section: 'deadlines' },
-    ]
-  },
-  {
     key: 'sales',
     label: 'Sales & Performance',
     showBadge: false,
@@ -74,7 +64,17 @@ const SECTIONS = [
       { path: '/sales-deals', icon: ClientIcon, label: 'Sales Deal Review', salesRight: 'deals_view' },
       { path: '/sales-board', icon: ARIcon, label: 'Live Sales Board', salesRight: 'board_view' },
       { path: '/sales-commissions', icon: PayIcon, label: 'Commission Preview', salesRight: 'commissions_view' },
-      { path: '/sales-settings', icon: ClockIcon, label: 'Sales Permissions & Rates', salesRight: 'office_admin' },
+      { path: '/sales-settings', icon: ClockIcon, label: 'Sales Settings', salesRight: 'office_admin' },
+    ]
+  },
+  {
+    key: 'clientwork',
+    label: 'Client Work',
+    items: [
+      { path: '/clients',   icon: ClientIcon,  label: 'Clients',       badge: 'clients',   section: 'clients' },
+      { path: '/email-blast', icon: EmailIcon, label: 'Email Blast', section: 'email' },
+      { path: '/cases',     icon: CaseIcon,    label: 'Cases',         badge: 'cases',     section: 'cases' },
+      { path: '/deadlines', icon: ClockIcon,   label: 'Deadlines',     badge: 'deadlines', badgeWarn: true, section: 'deadlines' },
     ]
   },
   {
@@ -153,7 +153,7 @@ const SECTIONS = [
   // Platform Admin and Support removed from TCR — they live in the TaxRes CRM admin build
 ]
 
-export default function Sidebar() {
+export default function Sidebar({ onChatUnreadChange, chatPanelOpen = false } = {}) {
   const { user, logout, can, role, mobileNavOpen, setMobileNavOpen, employeeName, planTier, myTenantId } = useApp()
   const location = useLocation()
   const navigate = useNavigate()
@@ -278,6 +278,7 @@ export default function Sidebar() {
   const [unreadInbox, setUnreadInbox] = useState(0)
   const [openTasks, setOpenTasks] = useState(0)
   const [unreadChat, setUnreadChat] = useState(0)
+  useEffect(() => { onChatUnreadChange?.(unreadChat) }, [unreadChat, onChatUnreadChange])
   const [aiGovernmentNeedsTakeover, setAiGovernmentNeedsTakeover] = useState(0)
   useEffect(() => {
     if (!user?.email) return
@@ -613,43 +614,43 @@ export default function Sidebar() {
     return () => { supabase.removeChannel(ch); clearInterval(poll); clearTimeout(debounce); window.removeEventListener('shared-tax:mail-read-state-changed', onReadStateChanged); document.removeEventListener('visibilitychange', onVisible) }
   }, [user, activeTenantId])
 
-  // Chat badge — count messages (rebuild) newer than when this user last had /chat open
+  // One unread counter for the sidebar and floating launcher. RLS remains
+  // authoritative; scope the local visit marker to the authenticated office.
   useEffect(() => {
-    const storageKey = `tcr_chat_last_seen_${user?.email || 'anon'}`
-    async function countUnreadChat() {
-      const lastSeen = localStorage.getItem(storageKey)
-      if (!lastSeen) { setUnreadChat(0); return }
-      const { count } = await supabase
-        .from('chat_messages')
-        .select('id', { count: 'exact', head: true })
-        .gt('created_at', lastSeen)
-        .neq('sender', employeeName || user?.email || '')
-      setUnreadChat(count || 0)
-    }
-    countUnreadChat()
-    // Clear badge when user navigates to /chat
-    if (location.pathname.includes('/chat')) {
+    setUnreadChat(0)
+    if (!user?.id || !myTenantId || !can('view', 'chat')) return
+    const storageKey = `tcr_chat_last_seen_${myTenantId}_${user.id}`
+    const me = employeeName || user.user_metadata?.name || user.email?.split('@')[0] || ''
+    const visible = chatPanelOpen || location.pathname === '/chat'
+    let cancelled = false, request = 0, debounce
+    const markSeen = () => {
+      ++request
       localStorage.setItem(storageKey, new Date().toISOString())
       setUnreadChat(0)
     }
+    if (!localStorage.getItem(storageKey)) localStorage.setItem(storageKey, new Date().toISOString())
+    async function countUnreadChat() {
+      if (cancelled) return
+      if (visible && !document.hidden) { markSeen(); return }
+      const id = ++request
+      const { count, error } = await supabase.from('chat_messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('tenant_id', myTenantId)
+        .gt('created_at', localStorage.getItem(storageKey))
+        .neq('sender', me)
+      if (!cancelled && id === request && !error) setUnreadChat(count || 0)
+    }
+    countUnreadChat()
     const poll = setInterval(countUnreadChat, 180000)
-    function onVisible() { if (document.visibilityState === 'visible') countUnreadChat() }
+    function onVisible() { if (!document.hidden) countUnreadChat() }
     document.addEventListener('visibilitychange', onVisible)
-    // Realtime — new chat message arrives
-    const ch = supabase.channel('sidebar-chat-badge')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (payload) => {
-        if (payload.new?.sender !== (employeeName || user?.email || '')) {
-          const isOnChat = window.location.pathname.includes('/chat')
-          if (isOnChat) {
-            localStorage.setItem(storageKey, new Date().toISOString())
-          } else {
-            setUnreadChat(n => n + 1)
-          }
-        }
-      })
-      .subscribe()
-    return () => { supabase.removeChannel(ch); clearInterval(poll); document.removeEventListener('visibilitychange', onVisible) }
-  }, [user?.email, employeeName, location.pathname])
+    const ch = supabase.channel('sidebar-chat-badge-' + user.id + '-' + myTenantId)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `tenant_id=eq.${myTenantId}` }, () => {
+        clearTimeout(debounce)
+        debounce = setTimeout(countUnreadChat, 150)
+      }).subscribe()
+    return () => { cancelled = true; ++request; clearTimeout(debounce); clearInterval(poll); supabase.removeChannel(ch); document.removeEventListener('visibilitychange', onVisible) }
+  }, [user?.id, myTenantId, employeeName, location.pathname, chatPanelOpen])
 
   const [tagline,  setTagline]  = useState('IRS Resolution Services')
 

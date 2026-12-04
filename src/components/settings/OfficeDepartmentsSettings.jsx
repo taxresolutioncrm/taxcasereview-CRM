@@ -7,7 +7,8 @@ const DEPARTMENTS = [
   {key:'preparation', name:'Tax Preparation', hint:'Tax returns, client organizers and preparation workflows'},
   {key:'bookkeeping', name:'Bookkeeping & Accounting', hint:'Books and ledger for accounting teams'},
   {key:'formation', name:'Business Formation', hint:'FormaCorp and business entity setup'},
-  {key:'hr', name:'HR & Payroll', hint:'Employee time tracking, PTO, timesheets and payroll processing'}, 
+  {key:'hr', name:'HR & Payroll', hint:'Employee time tracking, PTO, timesheets and payroll processing'},
+  {key:'sales', name:'Sales & Performance', hint:'Leads, deal review, live sales board, commissions and sales permissions'}, 
 ]
 const CENTURION = '8fd9a2ac-95df-4bf0-99e9-cda4b20eae4a'
 const NASHVILLE = '489ace07-1a6b-4864-833a-4f8420568b40'
@@ -111,7 +112,7 @@ export default function OfficeDepartmentsSettings({ user, showToast }) {
           <p style={{color:'var(--t2)',fontSize:12,margin:'0 0 12px'}}>Enable employee time tracking and payroll independently. Turning one off only simplifies the office workspace; existing records remain intact.</p>
           {[{key:'time_tracking',label:'Time Tracking',hint:'Time Clock, Time Kiosk, PTO and employee timesheets'},{key:'payroll',label:'Payroll Processing',hint:'Payroll runs, approvals and paystubs'}].map(item=><label key={item.key} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 0',color:'var(--tx)',fontSize:13}}><input type="checkbox" checked={hrFeatures.includes(item.key)} disabled={saving} onChange={e=>setHrFeatures(prev=>ALL_HR_FEATURES.filter(key=>key===item.key?e.target.checked:prev.includes(key)))} /><span><strong>{item.label}</strong><small style={{display:'block',color:'var(--t2)',marginTop:3}}>{item.hint}</small></span></label>)}
         </div>}
-        <div style={{marginTop:16,padding:'11px 13px',fontSize:12,color:'var(--t2)',background:'var(--s2)',borderRadius:8}}>Shared tools such as Clients, Leads, Tasks, Communications, Documents, Billing and Office Settings stay available under existing permissions. Nashville runs independently and keeps its full-feature configuration.</div>
+        <div style={{marginTop:16,padding:'11px 13px',fontSize:12,color:'var(--t2)',background:'var(--s2)',borderRadius:8}}>Shared tools such as Clients, Tasks, Communications, Documents, Billing and Office Settings stay available under existing permissions.</div>
         {error&&<p role="alert" style={{color:'var(--bad)',marginTop:12}}>{error}</p>}
         <div style={{display:'flex',gap:10,justifyContent:'flex-end',alignItems:'center',marginTop:18,flexWrap:'wrap'}}>
           <button type="button" className="btn" disabled={!dirty||saving} onClick={()=>{setEnabled([...persisted]);setHrFeatures([...persistedHrFeatures])}}>Discard Changes</button>

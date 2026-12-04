@@ -790,6 +790,8 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
   const [files,      setFiles]      = useState([])
   const [saving,     setSaving]     = useState(false)
   const [uploadResults,setUploadResults] = useState([])
+  const [dropTarget,setDropTarget] = useState('')
+  const uploadLock = useRef(false)
   const [batchProgress,setBatchProgress] = useState({ done:0, total:0 })
   const [selectedDoc, setSelectedDoc] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
@@ -811,7 +813,9 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     setFolderDialog(null)
     setSelectedDoc(null)
     setFolder('All')
-    setForm(prev=>({...prev,folderId:''}))
+    setForm({docType:'IRS Docs',folderId:'',notes:''})
+    setFiles([]);setUploadResults([]);setUploading(false);setDropTarget('')
+    if(fileRef.current) fileRef.current.value=''
     loadDocs()
     loadFolders()
     return () => { docLoadRequestRef.current += 1; folderLoadRequestRef.current += 1 }
@@ -1035,6 +1039,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
   }
 
   function chooseFiles(fileList) {
+    if (!canUpload || saving || uploadLock.current) return
     const incoming=[...(fileList||[])]
     const valid=[]
     const failures=[]
@@ -1051,6 +1056,27 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     if(failures.length) setUploadResults(prev=>[...prev,...failures])
   }
 
+  function cancelDocumentUpload() {
+    if (saving || uploadLock.current) return
+    setUploading(false);setFiles([]);setUploadResults([]);setDropTarget('')
+    if(fileRef.current)fileRef.current.value=''
+  }
+  function documentDropProps(destination) {
+    const isFileDrag = e => Array.from(e.dataTransfer?.types||[]).includes('Files')
+    return {
+      onDragOver: e => { if(!isFileDrag(e))return; e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=canUpload&&!saving&&!uploadLock.current?'copy':'none';if(canUpload&&!saving)setDropTarget(destination) },
+      onDragLeave: e => { if(!e.currentTarget.contains(e.relatedTarget))setDropTarget('') },
+      onDrop: e => {
+        if(!isFileDrag(e))return
+        e.preventDefault();e.stopPropagation();setDropTarget('')
+        if(!canUpload||saving||uploadLock.current||!clientId||!tenantId)return
+        const custom=destination.startsWith('custom:')&&customFolders.some(f=>String(f.id)===destination.slice(7))
+        const standard=DOC_FOLDERS.includes(destination)?destination:'IRS Docs'
+        setForm(prev=>({...prev,folderId:custom?destination.slice(7):'',docType:standard}))
+        setUploading(true);chooseFiles(e.dataTransfer.files)
+      }
+    }
+  }
   async function sha256(file) {
     const buf=await file.arrayBuffer()
     const digest=await crypto.subtle.digest('SHA-256',buf)
@@ -1069,6 +1095,10 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     if (!canUpload) { showToast('You do not have permission to upload client documents.'); return }
     if (!tenantId || !clientId) { showToast('Could not resolve this client and office.'); return }
     if (!files.length) { showToast('Choose one or more documents first.'); return }
+    if (uploadLock.current) return
+    if (form.folderId && !customFolders.some(f=>String(f.id)===String(form.folderId))) {showToast('Select a valid destination folder.');return}
+    uploadLock.current=true
+    const failedFiles=[]
     setSaving(true)
     setUploadResults([])
     setBatchProgress({done:0,total:files.length})
@@ -1189,12 +1219,15 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         }
       }catch(e){
         failureCount++
+        failedFiles.push(selectedFile)
         setResult(key,{name:selectedFile.name,status:'failed',message:e?.message||'Upload failed'})
       }
       setBatchProgress({done:i+1,total:files.length})
     }
 
+    uploadLock.current=false
     setSaving(false)
+    setFiles(failedFiles)
     await loadDocs()
     if(successCount && onLogged) await onLogged(`📁 Uploaded ${successCount} document(s) to ${form.folderId ? 'selected custom folder' : form.docType}`)
     showToast(`Upload finished: ${successCount} saved${duplicateCount?`, ${duplicateCount} duplicate(s) skipped`:''}${failureCount?`, ${failureCount} failed`:''}`)
@@ -1374,11 +1407,12 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         <div style={{fontWeight:700,fontSize:12,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--t3)'}}>
           📁 Documents ({docs.length})
         </div>
-        <button className="btn pri" style={{fontSize:11,padding:'3px 10px'}} onClick={()=>setUploading(v=>!v)}>
+        <button className="btn pri" style={{fontSize:11,padding:'3px 10px'}} disabled={saving||!canUpload} onClick={()=>uploading?cancelDocumentUpload():setUploading(true)}>
           {uploading ? '✕ Cancel' : '+ Add Doc'}
         </button>
       </div>
 
+      {!uploading && canUpload && <button type="button" {...documentDropProps(folder)} onClick={()=>setUploading(true)} disabled={saving||!clientId} style={{display:'block',width:'calc(100% - 28px)',margin:'10px 14px',padding:14,border:'2px dashed '+(dropTarget===folder?'var(--blue)':'var(--br)'),borderRadius:8,background:dropTarget===folder?'var(--blt)':'var(--s2)',color:'var(--tx)',cursor:'pointer'}}>Drop documents here or click to browse · review destination before upload</button>}
       {/* Upload form */}
       {uploading && (
         <div style={{padding:'10px 14px',background:'var(--s2)',borderBottom:'1px solid var(--br)'}}>
@@ -1388,7 +1422,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
             <>
               <div className="fg2">
                 <div className="field"><label>Destination Folder</label>
-                  <select value={form.folderId ? 'custom:'+form.folderId : 'legacy:'+form.docType}
+                  <select disabled={saving} value={form.folderId ? 'custom:'+form.folderId : 'legacy:'+form.docType}
                     onChange={e=>setForm(f=>e.target.value.startsWith('custom:')
                       ? {...f,folderId:e.target.value.slice(7)}
                       : {...f,folderId:'',docType:e.target.value.slice(7)})}>
@@ -1401,14 +1435,14 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
                   </select>
                 </div>
                 <div className="field"><label>Notes for this batch (optional)</label>
-                  <input value={form.notes} onChange={e=>setForm(f=>({...f,notes:e.target.value}))} placeholder="Applied to each uploaded document"/>
+                  <input disabled={saving} value={form.notes} onChange={e=>setForm(f=>({...f,notes:e.target.value}))} placeholder="Applied to each uploaded document"/>
                 </div>
               </div>
               <div style={{border:'2px dashed var(--br)',borderRadius:7,padding:'16px 10px',textAlign:'center',cursor:'pointer',background:files.length?'rgba(34,197,94,.05)':'transparent',marginBottom:8}}
-                onClick={()=>fileRef.current?.click()}
+                onClick={()=>{if(!saving&&!uploadLock.current)fileRef.current?.click()}}
                 onDragOver={e=>{e.preventDefault();e.currentTarget.style.borderColor='var(--blue)'}}
                 onDragLeave={e=>e.currentTarget.style.borderColor='var(--br)'}
-                onDrop={e=>{e.preventDefault();chooseFiles(e.dataTransfer.files);e.currentTarget.style.borderColor='var(--br)'}}>
+                onDrop={e=>{e.preventDefault();e.stopPropagation();chooseFiles(e.dataTransfer.files);e.currentTarget.style.borderColor='var(--br)'}}>
                 <div style={{fontSize:12,color:'var(--t2)',fontWeight:700}}>📎 Drop multiple files here or click to browse</div>
                 <div style={{fontSize:10,color:'var(--t3)',marginTop:4}}>PDF, Word, Excel, JPG/PNG/TIFF · 100 MB max each</div>
                 <input ref={fileRef} type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.tif,.tiff" style={{display:'none'}} onChange={e=>chooseFiles(e.target.files)}/>
@@ -1477,8 +1511,8 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
       <div style={{display:'grid',gridTemplateColumns:'200px minmax(270px,0.9fr) minmax(370px,1.3fr)',minWidth:840,height:'min(68vh,760px)',minHeight:460,overflow:'hidden'}}>
         {/* Left: folder tree */}
         <div data-testid="client-docs-folders" style={{width:200,flexShrink:0,minHeight:0,overflowY:'auto',overscrollBehaviorY:'contain',borderRight:'1px solid var(--br)',padding:'8px 0',background:'var(--s2)'}}>
-          <div onClick={()=>setFolder('All')}
-            style={{padding:'5px 12px',cursor:'pointer',fontSize:12,fontWeight:folder==='All'?700:400,
+          <div onClick={()=>setFolder('All')} {...documentDropProps('All')}
+            style={{outline:dropTarget==='All'?'2px dashed var(--blue)':'none',outlineOffset:-2,padding:'5px 12px',cursor:'pointer',fontSize:12,fontWeight:folder==='All'?700:400,
               background:folder==='All'?'var(--blt)':'transparent',color:folder==='All'?'var(--b2)':'var(--tx)',
               display:'flex',justifyContent:'space-between',alignItems:'center'}}>
             <span>🗂️ All Documents</span>
@@ -1494,8 +1528,8 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
               onClick={()=>setFolder('All')} style={{fontSize:10,padding:'5px 7px'}}>Root</button>}
           </div>
           {DOC_FOLDERS.map(f=>(
-            <div key={f} onClick={()=>setFolder(f)}
-              style={{padding:'7px 14px',cursor:'pointer',fontSize:12.5,fontWeight:folder===f?700:400,
+            <div key={f} onClick={()=>setFolder(f)} {...documentDropProps(f)}
+              style={{outline:dropTarget===f?'2px dashed var(--blue)':'none',outlineOffset:-2,padding:'7px 14px',cursor:'pointer',fontSize:12.5,fontWeight:folder===f?700:400,
                 background:folder===f?'var(--blt)':'transparent',color:folder===f?'var(--b2)':(byFolder[f]?.length?'var(--tx)':'var(--t3)'),
                 display:'flex',justifyContent:'space-between',alignItems:'center',transition:'background .12s'}}
               onMouseEnter={e=>{if(folder!==f)e.currentTarget.style.background='var(--s3)'}}
@@ -1506,7 +1540,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
           ))}
           {flattenedFolders.length>0 && <div style={{padding:'10px 12px 4px',fontSize:9,fontWeight:800,color:'var(--t3)',letterSpacing:'.08em',textTransform:'uppercase'}}>Custom folders</div>}
           {flattenedFolders.map(item=>(
-            <div key={item.id} style={{display:'flex',alignItems:'center',gap:3,paddingLeft:Math.min(8+item.depth*12,75),background:folder==='custom:'+item.id?'var(--blt)':'transparent',minWidth:0}}>
+            <div key={item.id} {...documentDropProps('custom:'+item.id)} style={{outline:dropTarget==='custom:'+item.id?'2px dashed var(--blue)':'none',outlineOffset:-2,display:'flex',alignItems:'center',gap:3,paddingLeft:Math.min(8+item.depth*12,75),background:folder==='custom:'+item.id?'var(--blt)':'transparent',minWidth:0}}>
               <button type="button" title={item.name} onClick={()=>setFolder('custom:'+item.id)}
                 style={{flex:1,minWidth:0,textAlign:'left',background:'transparent',border:0,cursor:'pointer',padding:'7px 3px',fontSize:11,color:folder==='custom:'+item.id?'var(--b2)':'var(--tx)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
                 📂 {item.name}

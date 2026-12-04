@@ -21,7 +21,7 @@ const corsHeaders = {
 }
 
 const PLATFORM_ADMIN_EMAILS = ['romy@taxcasereview.org', 'romy@taxrescrm.net', 'romy@romylabs.com', 'info@romylabs.com']
-const DEPARTMENTS = ['resolution','preparation','bookkeeping','formation','hr'] as const
+const DEPARTMENTS = ['resolution','preparation','bookkeeping','formation','hr','sales'] as const
 const HR_FEATURES = ['time_tracking','payroll'] as const
 
 function validateChoices(value: unknown, permitted: readonly string[], allowEmpty: boolean): string[] | null {
