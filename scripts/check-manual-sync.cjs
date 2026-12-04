@@ -23,6 +23,7 @@ const routeToManual = {
   '/sales-settings':'sales',
   '/book-wip':'book-wip',
   '/clients':'clients',
+  '/visit-audit':'visit-audit',
   '/cases':'clients',
   '/deadlines':'deadlines',
   '/sms':'sms',
