@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import BookingSettings from '../components/BookingSettings'
-import SalesUserPermissions from '../components/settings/SalesUserPermissions'
 import OfficeDepartmentsSettings from '../components/settings/OfficeDepartmentsSettings'
 import MfaSecuritySettings from '../components/settings/MfaSecuritySettings'
 import { useApp } from '../context/AppContext'
@@ -1346,7 +1345,6 @@ export default function Settings() {
             <div style={{ color:'var(--t3)', fontSize:12, marginTop:14 }}>
               To add or remove team members, go to <strong>Employees</strong> in the sidebar.
             </div>
-            <SalesUserPermissions key={myTenantId+':'+user?.id} tenantId={myTenantId} userId={user?.id} />
           </div>
         </div>
       )}

@@ -13,13 +13,13 @@ const PRESETS={
 }
 const rightsFor=keys=>Object.fromEntries(FIELDS.map(([key])=>[key,keys.includes(key)]))
 const presetFor=row=>Object.keys(PRESETS).find(p=>FIELDS.every(([key])=>Boolean(row[key])===PRESETS[p].includes(key)))||'custom'
-export default function SalesUserPermissions({tenantId,userId}){
+export default function SalesUserPermissions({tenantId,userId,employeeId}){
  const [rows,setRows]=useState([]),[authorized,setAuthorized]=useState(false),[loading,setLoading]=useState(true)
- const [busy,setBusy]=useState(''),[notice,setNotice]=useState(''),[selected,setSelected]=useState('')
+ const [busy,setBusy]=useState(''),[notice,setNotice]=useState(''),[selected,setSelected]=useState(employeeId || '')
  const lock=useRef(false),generation=useRef(0)
  useEffect(()=>{
   const g=++generation.current
-  setRows([]);setSelected('');setNotice('');setAuthorized(false);setLoading(true)
+  setRows([]);setSelected(employeeId || '');setNotice('');setAuthorized(false);setLoading(true)
   if(!tenantId||!userId){setLoading(false);return}
   ;(async()=>{try{
    const own=await supabase.rpc('shared_sales_my_access')
@@ -33,9 +33,9 @@ export default function SalesUserPermissions({tenantId,userId}){
   }catch(e){if(g===generation.current)setNotice('Unable to load Sales permissions: '+e.message)}
   finally{if(g===generation.current)setLoading(false)}})()
   return()=>{generation.current++}
- },[tenantId,userId])
- const row=rows.find(x=>x.employee_id===selected)
- const change=patch=>setRows(all=>all.map(x=>x.employee_id===selected?{...x,...patch}:x))
+ },[tenantId,userId,employeeId])
+ const row=rows.find(x=>String(x.employee_id)===String(selected))
+ const change=patch=>setRows(all=>all.map(x=>String(x.employee_id)===String(selected)?{...x,...patch}:x))
  async function save(){
   if(!row||lock.current||!authorized)return
   const g=generation.current,id=row.employee_id
@@ -56,11 +56,11 @@ export default function SalesUserPermissions({tenantId,userId}){
  }
  if(loading)return <p role="status">Checking Sales administration access…</p>
  if(!authorized)return notice?<p role="alert">{notice}</p>:null
- return <section style={{borderTop:'1px solid var(--br)',paddingTop:18,marginTop:20}}>
+ return <section style={{border:'1px solid var(--br)',borderRadius:10,padding:14,marginTop:6,background:'var(--sf)'}}>
   <h3>Sales & Performance permissions</h3>
-  <p style={{fontSize:12,color:'var(--t2)'}}>Select an active employee and a permission preset, or customize individual rights. These settings do not change the employee's CRM role.</p>
+  <p style={{fontSize:12,color:'var(--t2)'}}>Choose a permission preset or customize individual rights for this employee. These settings do not change the employee's CRM role.</p>
   <div className="fg2">
-   <div className="field"><label htmlFor="sales-user-select">Employee</label><select id="sales-user-select" value={selected} disabled={!!busy} onChange={e=>{setSelected(e.target.value);setNotice('')}}><option value="">Select employee</option>{rows.map(x=><option key={x.employee_id} value={x.employee_id}>{x.employee_name}</option>)}</select></div>
+   {!row&&<p role="status" style={{fontSize:12,color:"var(--t2)"}}>Sales permissions are available for active employees in this office.</p>}
    {row&&<div className="field"><label htmlFor="sales-access-preset">Sales access</label><select id="sales-access-preset" value={presetFor(row)} disabled={!!busy} onChange={e=>{if(PRESETS[e.target.value])change(rightsFor(PRESETS[e.target.value]))}}><option value="none">No Sales access</option><option value="representative">Sales Representative</option><option value="manager">Sales Manager</option><option value="administrator">Sales Administrator</option><option value="custom" disabled>Custom permissions</option></select></div>}
   </div>
   {row&&<><p style={{fontSize:12,color:'var(--t2)'}}>Sales access is office-wide under current database permissions. Administrator includes financial adjustments, imports and verified payment allocation. Office settings administration remains restricted to authorized office administrators.</p>
