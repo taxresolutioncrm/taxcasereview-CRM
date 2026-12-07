@@ -2871,7 +2871,7 @@ export default function Clients() {
     const si=stageIdx(c)
     // Palette for the flow chips (PIPELINE_STAGES have no colors of their own).
     const STAGE_PALETTE=['#6366f1','#8b5cf6','#3b82f6','#0ea5e9','#06b6d4','#14b8a6','#10b981','#84cc16','#f59e0b','#f97316','#ef4444','#ec4899','#64748b']
-    const copyContactField=async value=>{try{await navigator.clipboard.writeText(String(value));showToast('Copied to clipboard')}catch{showToast('Clipboard access blocked. Select and copy the value manually.')}}
+    const copyContactField=value=>makeContactCopy([String(value)])()
     const copyContactInfo=async()=>{
       const personal=[c.street,[c.city,c.state].filter(Boolean).join(', '),c.zip].filter(Boolean).join(', ')
       const business=[c.biz_street,[c.biz_city,c.biz_state].filter(Boolean).join(', '),c.biz_zip].filter(Boolean).join(', ')
@@ -2883,6 +2883,9 @@ export default function Clients() {
         personal && `Personal Address: ${personal}`,
         business && `Business Address: ${business}`,
       ].filter(Boolean)
+      await makeContactCopy(lines)()
+    }
+    const makeContactCopy=lines=>async()=>{
       try{await navigator.clipboard.writeText(lines.join('\n'));showToast('Contact info copied')}catch{showToast('Clipboard access blocked. Select and copy the values manually.')}
     }
     const applyOfficeLabel=async(value)=>{

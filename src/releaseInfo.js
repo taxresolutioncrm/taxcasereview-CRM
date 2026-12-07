@@ -12,6 +12,7 @@ const SPANISH_DASHBOARD_CHANGES = [
 ]
 
 const SHARED_NASHVILLE_PARITY_CHANGES = [
+  'Individual contact copy and aggregate contact copy share the same explicit clipboard action; no automatic clipboard writes',
   'Client productivity Round 1: state filtering, searchable and type-filtered Case Notes, collapsible email notes, individual contact copy controls, Back to Top and collapsible Quick Actions',
   'Added Unviewed Accounts report with account-view history, combined filters, sortable columns and native XLSX export; historical uncertainty is preserved',
   'Reports Overview counts and currency formatting improved without altering calculations',
