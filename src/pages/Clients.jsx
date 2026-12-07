@@ -1760,6 +1760,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
 function LinkedAccounts({clientId,tenantId,editable,onNavigate}) {
   const [links,setLinks]=useState([]),[matches,setMatches]=useState([]),[query,setQuery]=useState(''),[chosen,setChosen]=useState(''),[relationship,setRelationship]=useState('Spouse'),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const [loading,setLoading]=useState(true)
+  const [pendingRemoval,setPendingRemoval]=useState(null)
   const lock=useRef(false),alive=useRef(true),seq=useRef(0)
   const es=document.documentElement.lang?.startsWith('es')
   const tr=(en,sp)=>es?sp:en
@@ -1798,7 +1799,7 @@ function LinkedAccounts({clientId,tenantId,editable,onNavigate}) {
   },[query,clientId,tenantId,editable])
   async function change(remove){
     if(!editable||lock.current||(!remove&&!matches.some(c=>c.id===chosen)))return
-    if(remove&&!window.confirm(tr('Remove this relationship only? Both client accounts remain intact.','¿Eliminar solo esta relación? Ambas cuentas permanecerán intactas.')))return
+    if(remove&&pendingRemoval!==remove)return
     lock.current=true;setBusy(true);setMessage('')
     try{
       const [a,b]=[String(clientId),String(chosen)].sort()
@@ -1807,13 +1808,14 @@ function LinkedAccounts({clientId,tenantId,editable,onNavigate}) {
       const request=remove?supabase.from('shared_client_links').delete().eq('tenant_id',tenantId).eq('client_a',row.client_a).eq('client_b',row.client_b).eq('relationship',row.relationship):supabase.from('shared_client_links').insert({tenant_id:tenantId,client_a:a,client_b:b,relationship})
       const {data,error}=await request.select('client_a,client_b').maybeSingle()
       if(error||!data)throw Error(error?.code==='23505'?tr('Relationship already exists.','La relación ya existe.'):error?.message||tr('Change not confirmed.','Cambio no confirmado.'))
-      if(alive.current){setMessage(remove?tr('Relationship removed.','Relación eliminada.'):tr('Account linked.','Cuenta vinculada.'));setQuery('');setChosen('');await load()}
+      if(alive.current){setPendingRemoval(null);setMessage(remove?tr('Relationship removed.','Relación eliminada.'):tr('Account linked.','Cuenta vinculada.'));setQuery('');setChosen('');await load()}
     }catch(e){if(alive.current)setMessage(e.message)}
     finally{lock.current=false;if(alive.current)setBusy(false)}
   }
   return <section className="card" style={{marginBottom:12}} aria-label={tr('Linked Accounts','Cuentas vinculadas')}>
     <div style={{fontSize:12,fontWeight:700,color:'var(--t3)',textTransform:'uppercase',marginBottom:8}}>{tr('Linked Accounts','Cuentas vinculadas')}</div>
-    {loading?<div>{tr('Loading…','Cargando…')}</div>:links.length===0?<div style={{fontSize:12,color:'var(--t3)'}}>{tr('No linked accounts.','No hay cuentas vinculadas.')}</div>:links.map(r=><div key={r.client_a+':'+r.client_b+':'+r.relationship} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'8px 0',borderBottom:'1px solid var(--br)'}}><button type="button" className="btn sec" onClick={()=>onNavigate(r.other.id)}>{r.other.name} {r.other.custnum?' · #'+r.other.custnum:''}</button><span style={{fontSize:12,color:'var(--t2)'}}>{r.relationship==='Spouse'?tr('Spouse','Cónyuge'):tr('Business','Empresa')}</span>{editable&&<button type="button" className="btn sec" disabled={busy} onClick={()=>change(r)}>{tr('Remove','Eliminar')}</button>}</div>)}
+    {loading?<div>{tr('Loading…','Cargando…')}</div>:links.length===0?<div style={{fontSize:12,color:'var(--t3)'}}>{tr('No linked accounts.','No hay cuentas vinculadas.')}</div>:links.map(r=><div key={r.client_a+':'+r.client_b+':'+r.relationship} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'8px 0',borderBottom:'1px solid var(--br)'}}><button type="button" className="btn sec" onClick={()=>onNavigate(r.other.id)}>{r.other.name} {r.other.custnum?' · #'+r.other.custnum:''}</button><span style={{fontSize:12,color:'var(--t2)'}}>{r.relationship==='Spouse'?tr('Spouse','Cónyuge'):tr('Business','Empresa')}</span>{editable&&<button type="button" className="btn sec" disabled={busy} onClick={()=>setPendingRemoval(r)}>{tr('Remove','Eliminar')}</button>}</div>)}
+    {editable&&pendingRemoval&&<div role="group" aria-label={tr('Confirm relationship removal','Confirmar eliminación de relación')} style={{marginTop:10,padding:10,border:'1px solid var(--br)',borderRadius:8,background:'var(--s2)'}}><div style={{fontSize:12,color:'var(--tx)',marginBottom:8}}>{tr('Remove the relationship with ','¿Eliminar la relación con ')}<strong>{pendingRemoval.other.name}</strong>? {tr('Both client accounts remain intact.','Ambas cuentas permanecerán intactas.')}</div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" className="btn sec" disabled={busy} onClick={()=>setPendingRemoval(null)}>{tr('Cancel','Cancelar')}</button><button type="button" className="btn pri" disabled={busy} onClick={()=>change(pendingRemoval)}>{tr('Remove relationship','Eliminar relación')}</button></div></div>}
     {editable&&<div style={{display:'grid',gap:8,marginTop:10}}>
       <input aria-label={tr('Search client accounts','Buscar cuentas')} placeholder={tr('Search name or account number…','Buscar nombre o número de cuenta…')} value={query} disabled={busy} onChange={e=>setQuery(e.target.value)} />
       <select aria-label={tr('Select account','Seleccionar cuenta')} value={chosen} disabled={busy} onChange={e=>setChosen(e.target.value)}><option value="">{tr('Select existing account','Seleccionar cuenta existente')}</option>{matches.map(c=><option key={c.id} value={c.id}>{c.name}{c.custnum?' · #'+c.custnum:''}</option>)}</select>
