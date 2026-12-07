@@ -40,6 +40,7 @@ import { SMS_TEMPLATES, applySmsTemplate } from '../lib/smsTemplates'
 import { FIRM, label } from '../lib/firmBranding'
 import EditableNote from '../components/EditableNote'
 import { calculateClientPaymentSnapshot } from '../lib/clientPaymentSnapshot.mjs'
+import { searchClientDocuments } from '../lib/sharedWishlistRound5.mjs'
 import { rememberRecentClient } from '../lib/recentClients'
 import ClientIRSContacts from '../components/ClientIRSContacts'
 
@@ -752,7 +753,7 @@ function InlineOrganizerForm({ client, onClose, showToast, tenantId }) {
 // ── Canopy-style Document Manager for a specific client ──────────────────────
 export { DOC_FOLDERS } from '../lib/docFolders'
 import { DOC_FOLDERS } from '../lib/docFolders'
-const QUICK_TASK_TITLES = ['Request transcripts from IRS','Follow up with client','Prepare & send POA (2848/8821)','Call IRS for account status','Draft engagement letter','Collect financial documents','File tax return','Submit installment agreement','Prepare Offer in Compromise','Follow up on offer','Request wage & income transcripts','Schedule consultation','Send resolution options','Collect payment / trade']
+const QUICK_TASK_TITLES = ['Request transcripts from IRS','Follow up with client','Review client file','Prepare & send POA (2848/8821)','Call IRS for account status','Draft engagement letter','Collect financial documents','File tax return','Submit installment agreement','Prepare Offer in Compromise','Follow up on offer','Request wage & income transcripts','Schedule consultation','Send resolution options','Collect payment / trade']
 // WIP summary widget shown in the client Overview tab
 // WIP stats shown on Overview — read-only, no button
 function ClientWIPWidget({ clientId, clientName }) {
@@ -835,6 +836,9 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
   const [faxIntent, setFaxIntent] = useState(null)
   const [docs,       setDocs]       = useState([])
   const [folder,     setFolder]     = useState('All')
+  const [docSearch,setDocSearch]=useState('')
+  const searching=!!docSearch.trim()
+  const docTr=(en,es)=>document.documentElement.lang?.startsWith('es')?es:en
   const [customFolders,setCustomFolders] = useState([])
   const [folderSaving,setFolderSaving] = useState(false)
   const [folderDialog,setFolderDialog] = useState(null)
@@ -873,7 +877,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     setFolderDialog(null)
     setDocumentAction(null);setDocumentActionError('');draggedDocument.current=null
     setSelectedDoc(null)
-    setFolder('All')
+    setFolder('All');setDocSearch('')
     setForm({docType:'IRS Docs',folderId:'',notes:''})
     setFiles([]);setUploadResults([]);setUploading(false);setDropTarget('')
     if(fileRef.current) fileRef.current.value=''
@@ -1544,9 +1548,10 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     }
   }
   addNestedFolders(null)
-  const visible = folder === 'All' ? docs
+  const folderVisible = folder === 'All' ? docs
     : folder.startsWith('custom:') ? docs.filter(d=>d.client_document_folder_id===folder.slice(7))
     : (byFolder[folder] || [])
+  const visible=searching?searchClientDocuments(docs,customFolders,docSearch,tenantId,clientId):folderVisible
 
   return (
     <div className="card" style={{padding:0,overflow:'hidden',minWidth:0}}>
@@ -1560,6 +1565,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         </button>
       </div>
 
+      <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'10px 14px',borderBottom:'1px solid var(--br)'}}><input type="search" aria-label={docTr('Search all client documents','Buscar todos los documentos del cliente')} placeholder={docTr('Search name, type or folder…','Buscar nombre, tipo o carpeta…')} value={docSearch} onChange={e=>setDocSearch(e.target.value)} style={{flex:'1 1 200px',minWidth:0,padding:8,borderRadius:7,border:'1px solid var(--br)',background:'var(--sf)',color:'var(--tx)'}}/>{docSearch&&<button type="button" className="btn sec" onClick={()=>setDocSearch('')}>{docTr('Clear Search','Borrar búsqueda')}</button>}{searching&&<span aria-live="polite" style={{fontSize:11,color:'var(--t2)'}}>{visible.length} {docTr('matching documents across all folders','documentos en todas las carpetas')}</span>}</div>
       {!uploading && canUpload && <button type="button" {...documentDropProps(folder)} onClick={()=>setUploading(true)} disabled={saving||!clientId} style={{display:'block',width:'calc(100% - 28px)',margin:'10px 14px',padding:14,border:'2px dashed '+(dropTarget===folder?'var(--blue)':'var(--br)'),borderRadius:8,background:dropTarget===folder?'var(--blt)':'var(--s2)',color:'var(--tx)',cursor:'pointer'}}>Drop documents here or click to browse · review destination before upload</button>}
       {/* Upload form */}
       {uploading && (
@@ -1709,6 +1715,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
 
         <div data-testid="client-docs-list" style={{minWidth:0,minHeight:0,overflowY:'auto',overscrollBehaviorY:'contain',background:'var(--sf)',borderRight:'1px solid var(--br)'}}>
           <div style={{position:'sticky',top:0,zIndex:2,padding:'8px 10px',background:'var(--s2)',borderBottom:'1px solid var(--br)',fontWeight:800,fontSize:10,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.06em'}}>Files ({visible.length})</div>
+          {searching&&!visible.length&&<div role="status" style={{padding:16,color:'var(--t3)',fontSize:12}}>{docTr('No documents match your search.','Ningún documento coincide con la búsqueda.')}</div>}
           {visible.map(d=><div key={d.id} onClick={()=>selectPreview(d)} data-testid="client-doc-row" draggable={canUpload&&!saving&&!documentActionBusy} onDragStart={e=>{draggedDocument.current=d;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-shared-client-document',String(d.id));e.dataTransfer.setData('text/plain',d.file_name||d.name||'Document')}} onDragEnd={()=>{draggedDocument.current=null;setDropTarget('')}}
             style={{display:'grid',gridTemplateColumns:'34px minmax(0,1fr)',gap:9,padding:'10px 11px',borderBottom:'1px solid var(--br)',cursor:'pointer',background:selectedDoc?.id===d.id?'var(--blt)':'transparent'}}>
             <div style={{fontSize:25,textAlign:'center'}}>{FILE_EXT_ICON(d.file_name||d.name)}</div>
@@ -1988,6 +1995,7 @@ export default function Clients() {
   // Quick add task inline
   const [quickTask,   setQuickTask]   = useState('')
   const [addingTask,  setAddingTask]  = useState(false)
+  const taskSubmitLock=useRef(false)
   // Add task modal (from action button)
   const [taskModal,   setTaskModal]   = useState(false)
   const [taskTitle,   setTaskTitle]   = useState('')
@@ -2642,6 +2650,7 @@ export default function Clients() {
   }
 
   function openTaskComposer(title = '', section = '') {
+    if(!can('edit','tasks')||taskSubmitLock.current)return
     const defaultAssignee = detail?.assignedTo && employees.some(e => e.name === detail.assignedTo) ? detail.assignedTo : ''
     setTaskTitle(title)
     setTaskPriority('Normal')
@@ -2677,8 +2686,8 @@ export default function Clients() {
   }
 
   async function addTaskFromModal() {
-    if (!taskTitle.trim()||!detail) return
-    setAddingTask(true)
+    if (!taskTitle.trim()||!detail||!myTenantId||!can('edit','tasks')||taskSubmitLock.current) return
+    taskSubmitLock.current=true;setAddingTask(true)
 
     let status_category = null
     let status_label = null
@@ -2690,7 +2699,9 @@ export default function Clients() {
       done = String(category || '').toLowerCase() === 'completed'
     }
 
+    try{
     const {error}=await supabase.from('tasks').insert([{
+      tenant_id:myTenantId,client_id:String(detail.id),
       title:taskTitle.trim(),
       clientName:detail.name,
       assignedTo:taskAssignedTo||null,
@@ -2703,7 +2714,6 @@ export default function Clients() {
       done,
       created_at:new Date().toISOString()
     }])
-    setAddingTask(false)
     if(error){showToast('Task error: '+error.message);return}
     const loggedTitle = taskTitle.trim()
     setTaskTitle('')
@@ -2718,6 +2728,7 @@ export default function Clients() {
     showToast('✅ Task scheduled!')
     await logAction(detail.name, `📌 Task created: "${loggedTitle}"`)
     loadRelated(detail.name)
+    }catch(e){showToast('Task error: '+e.message)}finally{taskSubmitLock.current=false;setAddingTask(false)}
   }
 
   const STATE_POA_FORMS = [
@@ -3499,6 +3510,7 @@ export default function Clients() {
           {/* Overview Tab */}
           {detailTab==='overview'&&(
             <div style={{padding:16}}>
+              {can('edit','tasks')&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>{[['Review client file','Revisar expediente'],['Follow up with client','Dar seguimiento al cliente']].map(([title,es])=><button key={title} type="button" className="btn sec" onClick={()=>openTaskComposer(title)}>{document.documentElement.lang?.startsWith('es')?es:title}…</button>)}</div>}
               <LinkedAccounts key={myTenantId+':'+c.id} clientId={c.id} tenantId={myTenantId} editable={can('edit','clients')} onNavigate={id=>navigate('/clients/'+encodeURIComponent(id))}/>
               {(relNotes.some(isHumanCaseNote)||c.notes)&&(
                 <div style={{marginBottom:12}}>
@@ -3621,7 +3633,7 @@ export default function Clients() {
           {/* Docs Tab */}
           {detailTab==='docs'&&(
             <div style={{padding:0}}>
-              <ClientDocs clientId={c.id} clientName={c.name} tenantId={myTenantId} supabase={supabase} showToast={showToast} onLogged={(text)=>logAction(c.name, text)}/>
+              <ClientDocs key={myTenantId+':'+c.id} clientId={c.id} clientName={c.name} tenantId={myTenantId} supabase={supabase} showToast={showToast} onLogged={(text)=>logAction(c.name, text)}/>
             </div>
           )}
 

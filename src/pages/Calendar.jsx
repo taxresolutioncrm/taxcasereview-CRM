@@ -1,5 +1,6 @@
 import DeleteConfirmModal from '../components/DeleteConfirmModal'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { CALENDAR_ZONES, localDateKey, localAppointmentInstant, zoneTime } from '../lib/sharedWishlistRound5.mjs'
 import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../context/AppContext'
@@ -65,8 +66,24 @@ function scOf(ev) {
   return STATUS_COLORS[statusKey] || STATUS_COLORS.scheduled
 }
 
+
+function AppointmentClocks({date,time}){
+ const [now,setNow]=useState(()=>new Date())
+ useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(timer)},[])
+ const es=document.documentElement.lang?.startsWith('es'),locale=es?'es-US':'en-US'
+ const instant=localAppointmentInstant(date,time)
+ return <section aria-label={es?'Zonas horarias':'Time zones'} style={{border:'1px solid var(--br)',borderRadius:8,padding:9}}>
+   <strong style={{fontSize:12,color:'var(--tx)'}}>{es?'Zonas horarias de EE. UU.':'US time zones'}</strong>
+   <div style={{fontSize:11,color:'var(--t3)',margin:'4px 0 8px'}}>{es?'Hora ingresada en la zona local: ':'Entered time uses your local zone: '}{Intl.DateTimeFormat().resolvedOptions().timeZone}</div>
+   {date&&time&&!instant&&<div role="status" style={{color:'var(--bad)',fontSize:11}}>{es?'La hora local no es válida.':'The local time is invalid (including daylight saving gaps).'}</div>}
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:6}}>
+    {CALENDAR_ZONES.map(([en,sp,zone])=><div key={zone} style={{padding:7,borderRadius:6,background:'var(--s2)',color:'var(--tx)'}}><strong style={{fontSize:11}}>{es?sp:en}</strong><div style={{fontSize:10,color:'var(--t3)'}}>{es?'Ahora':'Now'}</div><div style={{fontSize:12}}>{zoneTime(now,zone,locale)}</div><div style={{fontSize:10,color:'var(--t3)',marginTop:3}}>{es?'Cita':'Appointment'}</div><div style={{fontSize:12}}>{instant?zoneTime(instant,zone,locale):'—'}</div></div>)}
+   </div>
+ </section>
+}
+
 export default function Calendar() {
-  const { user } = useApp()
+  const { user, employeeName, myTenantId, can } = useApp()
   const isRomyLabsAdmin = window.location.hostname.toLowerCase() === 'admin.romylabs.com'
   const adminCalendarOwner = 'Romy Cruz'
   const [events,        setEvents]        = useState([])
@@ -87,12 +104,15 @@ export default function Calendar() {
   const [selectedEvent, setSelectedEvent] = useState(null)
   const [showForm,      setShowForm]      = useState(false)
   const [searchParams] = useSearchParams()
-  useEffect(() => { if (searchParams.get('new') === '1') setShowForm(true) }, [searchParams])
+  useEffect(() => { if (searchParams.get('new') === '1' && (isRomyLabsAdmin || (myTenantId && employeeName && can('edit','calendar')))) openNewForm(new Date()) }, [searchParams,myTenantId,employeeName,isRomyLabsAdmin,can])
   const [dayMenuPos,    setDayMenuPos]    = useState(null)
   const [dayMenuDate,   setDayMenuDate]   = useState(null)
   const [showUnscheduled, setShowUnscheduled] = useState(true)
   const [toast,         setToast]         = useState('')
   const [saving,        setSaving]        = useState(false)
+  const saveLock=useRef(false)
+  const [saveError,setSaveError]=useState('')
+  const tr=(en,es)=>document.documentElement.lang?.startsWith('es')?es:en
   const [confirmDel,    setConfirmDel]    = useState(null)
 
   const [form, setForm] = useState({
@@ -124,7 +144,7 @@ export default function Calendar() {
     }
   }, [isRomyLabsAdmin])
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { if(isRomyLabsAdmin||myTenantId)load() }, [myTenantId,isRomyLabsAdmin])
 
   useEffect(() => {
     if (!isRomyLabsAdmin) return
@@ -170,6 +190,7 @@ export default function Calendar() {
         if (String(row.product_id || '').toLowerCase() !== 'romylabs' && row.assignedTo !== adminCalendarOwner) return
         load()
       } else {
+        if(!myTenantId||String(row.tenant_id)!==String(myTenantId))return
         setEvents(prev => prev.some(e => e.id === row.id) ? prev : [...prev, row])
       }
       if (row.source === 'booking_widget' || row.source === 'online') {
@@ -192,7 +213,7 @@ export default function Calendar() {
     })
     ch.subscribe()
     return () => { supabase.removeChannel(ch) }
-  }, [])
+  }, [myTenantId,isRomyLabsAdmin])
 
   async function load() {
     setLoading(true)
@@ -216,16 +237,16 @@ export default function Calendar() {
               assignedTo: adminCalendarOwner,
             }))
           }))
-        : supabase.from('calevents').select('*').order('date', { ascending: true }),
+        : supabase.from('calevents').select('*').eq('tenant_id',myTenantId).order('date', { ascending: true }),
       isRomyLabsAdmin
         ? Promise.resolve({ data:[] })
-        : supabase.from('clients').select('id,name,email,address'),
+        : supabase.from('clients').select('id,name,email').eq('tenant_id',myTenantId),
       isRomyLabsAdmin
         ? Promise.resolve({ data:[{ id:'romy-admin-calendar-owner', name:adminCalendarOwner }] })
-        : supabase.from('employees').select('id,name').order('name'),
+        : supabase.from('employees').select('id,name').eq('tenant_id',myTenantId).order('name'),
       isRomyLabsAdmin
         ? Promise.resolve({ data:[] })
-        : supabase.from('deadlines').select('id,title,dueDate,clientName,client_id,status').neq('status', 'Completed'),
+        : supabase.from('deadlines').select('id,title,dueDate,clientName,client_id,status').eq('tenant_id',myTenantId).neq('status', 'Completed'),
     ])
     setEvents(ev || [])
     setClients(cl || [])
@@ -308,33 +329,30 @@ export default function Calendar() {
   }
 
   async function saveEvent() {
-    if (!form.title || !form.date) { showToast('Title and date required'); return }
-    if (isRomyLabsAdmin && !PRODUCT_BOOKING_CONFIGS[form.product_id]) { showToast('Select a valid CRM / product'); return }
-    setSaving(true)
-    let payload = { ...form, assignedTo: isRomyLabsAdmin ? adminCalendarOwner : form.assignedTo, ...(isRomyLabsAdmin ? { product_id: form.product_id || 'romylabs' } : {}), updated_at: new Date().toISOString() }
-    let error
-    // Retry loop: strip unknown columns if PostgREST rejects them (same pattern as Clients.jsx)
-    for (let attempt = 0; attempt < 12; attempt++) {
-      if (form.id) {
-        ;({ error } = await supabase.from('calevents').update(payload).eq('id', form.id))
-      } else {
-        const p = { ...payload, created_at: new Date().toISOString() }
-        delete p.id
-        ;({ error } = await supabase.from('calevents').insert([p]))
-      }
-      if (!error) break
-      const match = error.message?.match(/column ['""]?(\w+)['""]? (of relation .* )?does not exist/i)
-        || error.message?.match(/Could not find the '(\w+)' column/i)
-      if (match && match[1] in payload) {
-        const { [match[1]]: _, ...rest } = payload
-        payload = rest
-        continue
-      }
-      break
-    }
-    setSaving(false)
-    if (error) { showToast('Error: ' + error.message); return }
-    showToast('✅ Event saved!')
+    if(saveLock.current)return
+    setSaveError('')
+    const fail=msg=>setSaveError(msg)
+    if(!form.title?.trim()||!form.date){fail(tr('Title and date required','Se requieren título y fecha'));return}
+    if(form.time&&!localAppointmentInstant(form.date,form.time.slice(0,5))){fail(tr('Choose a valid local start time','Seleccione una hora local válida'));return}
+    if(isRomyLabsAdmin&&!PRODUCT_BOOKING_CONFIGS[form.product_id]){fail('Select a valid CRM / product');return}
+    if(!isRomyLabsAdmin&&(!myTenantId||!employeeName||!can('edit','calendar'))){fail(tr('Calendar edit permission and employee identity required','Se requiere permiso de edición e identidad del empleado'));return}
+    if(!isRomyLabsAdmin&&form.client_id&&!clients.some(c=>String(c.id)===String(form.client_id))){fail(tr('Select an accessible client','Seleccione un cliente accesible'));return}
+    saveLock.current=true;setSaving(true)
+    try{
+    const payload={title:form.title.trim(),clientName:form.clientName||'',client_id:form.client_id||null,
+      assignedTo:isRomyLabsAdmin?adminCalendarOwner:(form.assignedTo||employeeName),date:form.date,time:form.time||'',endTime:form.endTime||'',eventType:form.eventType||'Consultation Call',color:form.color||'bb',notes:form.notes||'',recurring:form.recurring||'none',status:form.status||'scheduled',updated_at:new Date().toISOString(),...(isRomyLabsAdmin?{product_id:form.product_id||'romylabs'}:{tenant_id:myTenantId})}
+    if(!isRomyLabsAdmin&&!form.id&&!form.client_id)payload.assignedTo=employeeName
+    let request
+    if(form.id){
+      request=supabase.from('calevents').update(payload).eq('id',form.id)
+      if(!isRomyLabsAdmin)request=request.eq('tenant_id',myTenantId)
+    }else request=supabase.from('calevents').insert({...payload,created_at:new Date().toISOString()})
+    const {data:written,error}=await request.select('*').single()
+    if(error||!written?.id)throw Error(error?.message||'No saved appointment was returned')
+    setEvents(prev=>[...prev.filter(e=>e.id!==written.id),written])
+    setCurrentDate(new Date(written.date+'T12:00:00'))
+    setShowForm(false);setSelectedEvent(null)
+    showToast(tr('Event saved!','¡Cita guardada!'))
     const actorCal = user?.user_metadata?.name || user?.email?.split('@')[0] || 'Staff'
     if (!form.id) await triggerWorkflow('lead_appointment_set', form.clientName ? 'client' : 'lead', form.clientName || '', actorCal).catch(()=>{})
     if (form.status === 'completed') await triggerWorkflow('lead_appointment_completed', 'client', form.clientName || '', actorCal).catch(()=>{})
@@ -351,8 +369,7 @@ export default function Calendar() {
         await supabase.from('client_notes').insert({ clientname: form.clientName, text: noteText, author: actorCal, visible_to_client: false }).catch(()=>{})
       }
     }
-    setShowForm(false); setForm({ title:'',clientName:'',client_id:'',assignedTo:isRomyLabsAdmin ? adminCalendarOwner : '',date:'',time:'',endTime:'',eventType:'Consultation Call',color:'bb',notes:'',recurring:'none',status:'scheduled', ...(isRomyLabsAdmin ? { product_id:'romylabs' } : {}) })
-    load()
+    }catch(e){fail(tr('Could not save appointment: ','No se pudo guardar la cita: ')+(e.message||e))}finally{saveLock.current=false;setSaving(false)}
   }
 
   async function deleteEvent(id) {
@@ -435,22 +452,20 @@ export default function Calendar() {
     setDayMenuDate(date); setDayMenuPos({ x, y })
   }
 
-  function openNewForm(date, hour) {
-    const d = new Date(date); d.setHours(hour ?? 9, 0, 0, 0)
-    setForm(f => ({
-      ...f,
-      title: '', date: date.toISOString().slice(0, 10),
-      time: `${String(d.getHours()).padStart(2,'0')}:00`,
-      assignedTo: isRomyLabsAdmin ? adminCalendarOwner : '',
-      ...(isRomyLabsAdmin ? { product_id: 'romylabs' } : {}),
-      id: undefined
-    }))
-    setShowForm(true); setDayMenuPos(null); setDayMenuDate(null)
+  function openNewForm(date,hour){
+    if(saveLock.current)return
+    if(!isRomyLabsAdmin&&(!myTenantId||!employeeName||!can('edit','calendar'))){showToast(tr('Calendar edit permission required','Se requiere permiso de edición del calendario'));return}
+    const d=new Date(date);d.setHours(hour??9,0,0,0)
+    setSaveError('')
+    setForm({title:'',clientName:'',client_id:'',assignedTo:isRomyLabsAdmin?adminCalendarOwner:employeeName,date:localDateKey(d),time:String(d.getHours()).padStart(2,'0')+':00',endTime:'',eventType:'Consultation Call',color:'bb',notes:'',recurring:'none',status:'scheduled',...(isRomyLabsAdmin?{product_id:'romylabs'}:{})})
+    setShowForm(true);setDayMenuPos(null);setDayMenuDate(null)
   }
-
-  function openEditForm(ev) {
-    setForm({ ...ev, ...(isRomyLabsAdmin ? { product_id: ev.product_id || 'romylabs' } : {}), assignedTo: isRomyLabsAdmin ? adminCalendarOwner : (ev.assignedTo || '') })
-    setShowForm(true); setSelectedEvent(null)
+  function openEditForm(ev){
+    if(saveLock.current)return
+    if(!isRomyLabsAdmin&&(!myTenantId||!can('edit','calendar')||String(ev.tenant_id)!==String(myTenantId)))return
+    setSaveError('')
+    setForm({...ev,title:ev.title||'',date:ev.date||'',time:(ev.time||'').slice(0,5),endTime:(ev.endTime||'').slice(0,5),notes:ev.notes||'',...(isRomyLabsAdmin?{product_id:ev.product_id||'romylabs'}:{}),assignedTo:isRomyLabsAdmin?adminCalendarOwner:(ev.assignedTo||employeeName)})
+    setShowForm(true);setSelectedEvent(null)
   }
 
   const inp = { width: '100%', padding: '9px 11px', border: '1px solid var(--br)', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', outline: 'none', background: 'var(--sf)', color: 'var(--tx)', boxSizing: 'border-box' }
@@ -483,7 +498,7 @@ export default function Calendar() {
         setSelectedEvent(null)
         const validProduct = selectedProduct && PRODUCT_BOOKING_CONFIGS[selectedProduct] && !PRODUCT_BOOKING_CONFIGS[selectedProduct].inactive
           ? selectedProduct : 'romylabs'
-        setForm(current => ({ ...current, date, id: undefined, assignedTo: adminCalendarOwner, product_id: validProduct }))
+        setForm({ title:'',clientName:'',client_id:'',date,time:'09:00',endTime:'',eventType:'Consultation Call',color:'bb',notes:'',recurring:'none',status:'scheduled',assignedTo:adminCalendarOwner,product_id:validProduct });setSaveError('')
         setShowForm(true)
       }}
       onBooking={() => { setShowBooking(true) }} />
@@ -514,7 +529,7 @@ export default function Calendar() {
           </div>
           {!selectedEvent._isDl && (
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => openEditForm(selectedEvent)} style={{ padding: '8px 16px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>✏️ Edit</button>
+              <button disabled={!isRomyLabsAdmin&&!can('edit','calendar')} onClick={() => openEditForm(selectedEvent)} style={{ padding: '8px 16px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>✏️ Edit</button>
               <button onClick={() => setConfirmDel(selectedEvent.id)} style={{ padding: '8px 16px', background: '#3b1a1a', color: '#fca5a5', border: '1px solid #ef4444', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>🗑 Delete</button>
             </div>
           )}
@@ -636,7 +651,7 @@ export default function Calendar() {
                 }}>{v.charAt(0).toUpperCase() + v.slice(1)}</button>
               ))}
             </div>
-            <button onClick={() => { setForm(f => ({...f, date: new Date().toISOString().slice(0,10), assignedTo: isRomyLabsAdmin ? adminCalendarOwner : '', id: undefined})); setShowForm(true) }} style={{ padding: '8px 18px', background: '#16a34a', border: 'none', borderRadius: 8, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+            <button onClick={() => openNewForm(new Date())} disabled={!isRomyLabsAdmin&&!can('edit','calendar')} style={{ padding: '8px 18px', background: '#16a34a', border: 'none', borderRadius: 8, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
               + Add Event
             </button>
             <button onClick={() => setShowUnscheduled(s => !s)} style={{ padding: '7px 12px', background: showUnscheduled ? 'rgba(74,222,128,.15)' : 'var(--sf)', border: '1px solid var(--br)', borderRadius: 8, color: showUnscheduled ? '#4ade80' : 'var(--t3)', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
@@ -849,7 +864,7 @@ export default function Calendar() {
           <div style={{ background: 'var(--nav)', border: '1px solid var(--br)', borderRadius: 16, padding: 28, width: '100%', maxWidth: 520, maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
               <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--tx)' }}>{form.id ? '✏️ Edit Event' : '+ New Event'}</h2>
-              <button onClick={() => setShowForm(false)} style={{ background: 'none', border: 'none', color: 'var(--t3)', fontSize: 22, cursor: 'pointer' }}>×</button>
+              <button disabled={saving} onClick={() => setShowForm(false)} style={{ background: 'none', border: 'none', color: 'var(--t3)', fontSize: 22, cursor: 'pointer' }}>×</button>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -883,12 +898,13 @@ export default function Calendar() {
                   <input type="time" style={inp} value={form.endTime} onChange={e => fld('endTime', e.target.value)} />
                 </div>
                 <div><label style={lbl}>Assigned To</label>
-                  <select style={inp} value={form.assignedTo} onChange={e => fld('assignedTo', e.target.value)} disabled={isRomyLabsAdmin}>
+                  <select style={inp} value={form.assignedTo} onChange={e => fld('assignedTo', e.target.value)} disabled={isRomyLabsAdmin||(!form.id&&!form.client_id)}>
                     {isRomyLabsAdmin ? (
                       <option value={adminCalendarOwner}>{adminCalendarOwner}</option>
                     ) : (
                       <>
-                        <option value="">— Anyone —</option>
+                        <option value="">{tr('Current employee','Empleado actual')}</option>
+                        {employeeName&&!employees.some(e=>e.name===employeeName)&&<option value={employeeName}>{employeeName}</option>}
                         {employees.map(em => <option key={em.id} value={em.name}>{em.name}</option>)}
                       </>
                     )}
@@ -913,10 +929,12 @@ export default function Calendar() {
               <div><label style={lbl}>Notes</label>
                 <textarea style={{ ...inp, height: 70, resize: 'vertical' }} value={form.notes} onChange={e => fld('notes', e.target.value)} />
               </div>
+              {!isRomyLabsAdmin&&<AppointmentClocks date={form.date} time={form.time}/>}
+              {saveError&&<div role="alert" style={{color:'var(--bad)',fontSize:12}}>{saveError}</div>}
               <div style={{ display: 'flex', gap: 10, marginTop: 8, justifyContent: 'flex-end' }}>
-                <button onClick={() => setShowForm(false)} style={{ padding: '10px 20px', background: 'transparent', border: '1px solid var(--br)', borderRadius: 9, color: 'var(--t3)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
+                <button disabled={saving} onClick={() => setShowForm(false)} style={{ padding: '10px 20px', background: 'transparent', border: '1px solid var(--br)', borderRadius: 9, color: 'var(--t3)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
                 <button onClick={saveEvent} disabled={saving} style={{ padding: '10px 28px', background: '#16a34a', border: 'none', borderRadius: 9, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-                  {saving ? 'Saving…' : form.id ? 'Update Event' : 'Save Event'}
+                  {saving ? tr('Saving…','Guardando…') : form.id ? tr('Update Event','Actualizar cita') : tr('Save Event','Guardar cita')}
                 </button>
               </div>
             </div>
