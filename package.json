@@ -1,7 +1,7 @@
 {
   "name": "tcr-client",
   "private": true,
-  "version": "3.2.193",
+  "version": "3.2.194",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173",

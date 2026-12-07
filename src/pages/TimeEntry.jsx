@@ -13,6 +13,8 @@ import { FIRM } from '../lib/firmBranding'
 import { parseMoney, formatMoney } from '../lib/money'
 import BillingProductivity from './BillingProductivity'
 
+const EXTRA_ACTIVITIES=['Fax to IRS','Fax to State','Fax to RO','Created Labels','Resolution Search','BookWIP','Emailing Client','Resolution Documents','Financial Analysis','Added to Calendar']
+const activityKey=v=>String(v||'').trim().toLowerCase()
 const BLANK = {
   client_id: '', client_name: '', task_id: '', task_title: '',
   activity_type: '', date: new Date().toISOString().slice(0, 10),
@@ -33,6 +35,8 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
 
   const [entries,     setEntries]     = useState([])
   const [activities,  setActivities]  = useState([])
+  const [customActivity,setCustomActivity]=useState(false)
+  const activityOptions=[...new Map([...activities,...EXTRA_ACTIVITIES.filter(name=>!activities.some(a=>activityKey(a.name)===activityKey(name))).map(name=>({id:'extra:'+name,name,default_rate:null,manual:true}))].map(a=>[activityKey(a.name),a])).values()]
   const [clients,     setClients]     = useState([])
   const [tasks,       setTasks]       = useState([])
   const [loading,     setLoading]     = useState(true)
@@ -95,10 +99,10 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   // Non-billable activities get rate 0 automatically
   useEffect(() => {
     if (!form.activity_type || editId) return // don't override on edit
-    const act = activities.find(a => a.name === form.activity_type)
+    const act = activities.find(a => activityKey(a.name) === activityKey(form.activity_type))
     if (act) {
-      fld('rate', act.non_billable ? 0 : act.default_rate)
-      if (act.non_billable) fld('billed', true) // mark non-billable as already "billed" so they don't show as WIP
+      fld('rate', act.non_billable ? '0' : String(act.default_rate))
+      fld('billed',!!act.non_billable)
     }
   }, [form.activity_type, activities])
 
@@ -111,6 +115,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
     })
     setClientSearch(filterClient || '')
     setEditId(null)
+    setCustomActivity(false)
     setShowForm(true)
   }
 
@@ -135,12 +140,13 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
     })
     setClientSearch(e.client_name || '')
     setEditId(e.id)
+    setCustomActivity(false)
     setShowForm(true)
   }
 
   async function save() {
     if (!form.client_name) { showToast('Select a client'); return }
-    if (!form.activity_type) { showToast('Select an activity type'); return }
+    if (!form.activity_type.trim()) { showToast('Select an activity type'); return }
     if (!form.hours || isNaN(Number(form.hours)) || Number(form.hours) <= 0) { showToast('Enter valid hours'); return }
     if (!form.rate || isNaN(Number(form.rate)) || Number(form.rate) < 0) { showToast('Enter valid rate'); return }
 
@@ -150,7 +156,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
       client_name:   form.client_name.trim(),
       task_id:       form.task_id || null,
       task_title:    form.task_title || null,
-      activity_type: form.activity_type,
+      activity_type: form.activity_type.trim(),
       date:          form.date,
       hours:         Number(form.hours),
       rate:          parseMoney(String(form.rate)),
@@ -393,11 +399,14 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
             {/* Activity Type */}
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--t3)', display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '.05em' }}>Activity Type *</label>
-              <select value={form.activity_type} onChange={e => fld('activity_type', e.target.value)}
+              <select value={customActivity?'__custom__':form.activity_type} onChange={e=>{const value=e.target.value;setCustomActivity(value==='__custom__');const act=activities.find(a=>activityKey(a.name)===activityKey(value));setForm(f=>({...f,activity_type:value==='__custom__'?'':value,rate:act?(act.non_billable?'0':String(act.default_rate)):'',billed:!!act?.non_billable}))}}
                 style={{ width: '100%', padding: '8px 10px', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 7, color: 'var(--tx)', fontSize: 13, boxSizing: 'border-box' }}>
                 <option value="">Select activity…</option>
-                {activities.map(a => <option key={a.id} value={a.name}>{a.name}{a.non_billable ? ' — NON-BILLABLE' : ` ($${Number(a.default_rate).toFixed(0)}/hr)`}</option>)}
+                {activityOptions.map(a => <option key={a.id} value={a.name}>{a.name}{a.manual?' — Manual rate':a.non_billable ? ' — NON-BILLABLE' : ` (${Number(a.default_rate).toFixed(0)}/hr)`}</option>)}
+                {!customActivity&&form.activity_type&&!activityOptions.some(a=>a.name===form.activity_type)&&<option value={form.activity_type}>{form.activity_type}</option>}
+                <option value="__custom__">Custom activity…</option>
               </select>
+              {customActivity&&<input aria-label="Custom activity name" value={form.activity_type} onChange={e=>fld('activity_type',e.target.value)} maxLength={120} placeholder="Activity name" style={{width:'100%',marginTop:6,padding:8,boxSizing:'border-box'}}/>}
             </div>
 
             {/* Hours */}
