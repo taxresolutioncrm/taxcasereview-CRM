@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import AccountViewReport from '../components/AccountViewReport'
 import { useNavigate } from 'react-router-dom'
 import { FIRM } from '../lib/firmBranding'
 import { useOfficeWorkspace } from '../hooks/useOfficeDepartments'
@@ -11,6 +12,7 @@ const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov
 
 const TABS = [
   { key:'overview',    label:'📊 Overview' },
+  { key:'unviewed', label:'Unviewed Accounts' },
   { key:'bookwhip',    label:'📚 Book Whip' },
   { key:'pipeline',   label:'🔄 Pipeline' },
   { key:'revenue',    label:'💰 Revenue' },
@@ -148,7 +150,7 @@ export default function Reports() {
     a.click()
   }
 
-  if (loading) return (
+  if (loading && tab!=='unviewed') return (
     <div style={{display:'flex',alignItems:'center',justifyContent:'center',height:300,color:'var(--t3)',fontSize:13}}>
       Loading reports…
     </div>
@@ -235,7 +237,7 @@ export default function Reports() {
   const StatCard = ({icon,label,value,sub,color,small}) => (
     <div className="card" style={{padding:'18px 16px'}}>
       <div style={{fontSize:22,marginBottom:6}}>{icon}</div>
-      <div style={{fontSize:24,fontWeight:800,color:color||'var(--tx)',lineHeight:1,marginBottom:6}}>{value}</div>
+      <div style={{fontSize:'clamp(16px,2vw,24px)',whiteSpace:'nowrap',fontWeight:800,color:color||'var(--tx)',lineHeight:1,marginBottom:6}}>{typeof value==='number'?value.toLocaleString('en-US'):value}</div>
       <div style={{fontSize:12,fontWeight:600,color:'var(--t2)',marginBottom:sub?3:0}}>{label}</div>
       {sub&&<div style={{fontSize:11,color:'var(--t3)'}}>{sub}</div>}
     </div>
@@ -334,7 +336,7 @@ export default function Reports() {
     : <input defaultValue={r[field]||''} onBlur={e=>saveBookWhipField(r.id,field,e.target.value)} style={{width,fontSize:11,padding:'5px 6px',background:'var(--s2)',border:'1px solid var(--br)',borderRadius:5,color:'var(--tx)'}}/>
 
   return (
-    <div style={{padding:'20px 24px',maxWidth:tab==='bookwhip'?'none':1100,margin:'0 auto',boxSizing:'border-box'}}>
+    <div style={{padding:'20px 24px',maxWidth:['bookwhip','unviewed'].includes(tab)?'none':1100,margin:'0 auto',boxSizing:'border-box'}}>
       {/* Header */}
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:16,flexWrap:'wrap',gap:8}}>
         <h2 style={{fontSize:15,fontWeight:700,margin:0}}>📊 Reports & Analytics</h2>
@@ -369,6 +371,7 @@ export default function Reports() {
         ))}
       </div>
 
+      {tab==='unviewed'&&<AccountViewReport key={myTenantId+':'+user?.id} tenantId={myTenantId} userId={user?.id}/>}
       {/* ── BOOK WHIP ── */}
       {tab==='bookwhip'&&(
         <div>
@@ -454,12 +457,12 @@ export default function Reports() {
       {tab==='overview'&&(
         <div>
           <SectionTitle title="Key Metrics"/>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,110px),1fr))',gap:10,marginBottom:20}}>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,210px),1fr))',gap:10,marginBottom:20}}>
             <StatCard icon="👥" label="Total Clients"    value={clients.length}   sub={`+${fClients.length} in range`} color="var(--blue)"/>
             <StatCard icon="📋" label="Total Leads"      value={leads.length}     sub={`${conversionRate}% conversion`} color="var(--warn)"/>
             <StatCard icon="📁" label="Active Cases"     value={openCases}        sub={`of ${cases.length} total`} color={openCases>0?'var(--warn)':'var(--ok)'}/>
-            <StatCard icon="💰" label="Revenue Collected" value={'$'+Math.round(totalRevenue).toLocaleString()} color="var(--ok)"/>
-            <StatCard icon="⏳" label="AR Outstanding"   value={'$'+Math.round(pendingRevenue).toLocaleString()} color="var(--warn)"/>
+            <StatCard icon="💰" label="Revenue Collected" value={totalRevenue.toLocaleString('en-US',{style:'currency',currency:'USD'})} color="var(--ok)"/>
+            <StatCard icon="⏳" label="AR Outstanding"   value={pendingRevenue.toLocaleString('en-US',{style:'currency',currency:'USD'})} color="var(--warn)"/>
             <StatCard icon="💳" label="Invoices Paid"    value={invoices.filter(i=>i.status==='Paid').length} sub={`of ${invoices.length} total`} color="var(--ok)"/>
             {officeDepartments.includes('preparation') && <StatCard icon="🧾" label="Tax Returns"      value={taxReturns.length} color="var(--blue)"/>}
             <StatCard icon="✍️" label="E-Sign Awaiting"  value={esigns.filter(e=>e.status==='Awaiting').length} color="var(--warn)"/>
@@ -491,7 +494,7 @@ export default function Reports() {
                   ['🆕 New Leads',leads.filter(l=>l.status==='New Lead').length,'🔄 Lead→Client Rate',conversionRate+'%'],
                   ['📁 Total Cases',cases.length,'🔓 Open/Pending',openCases],
                   ['✅ Tasks Completed',tasks.filter(t=>t.done).length,'📌 Tasks Open',tasks.filter(t=>!t.done).length],
-                  ['💰 Revenue Collected','$'+Math.round(totalRevenue).toLocaleString(),'⏳ AR Outstanding','$'+Math.round(pendingRevenue).toLocaleString()],
+                  ['💰 Revenue Collected',totalRevenue.toLocaleString('en-US',{style:'currency',currency:'USD'}),'⏳ AR Outstanding',pendingRevenue.toLocaleString('en-US',{style:'currency',currency:'USD'})],
                   ['💳 Invoices Paid',invoices.filter(i=>i.status==='Paid').length,'✍️ E-Signs Awaiting',esigns.filter(e=>e.status==='Awaiting').length],
 
                    ...(officeDepartments.includes('preparation') ? [['🧾 Tax Returns',taxReturns.length,'','']] : []),
@@ -627,8 +630,8 @@ export default function Reports() {
 
           {/* Combined total strip */}
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(160px,1fr))',gap:10,marginBottom:16}}>
-            <StatCard icon="💰" label="Total Collected (All)"  value={'$'+Math.round(totalRevenue).toLocaleString()} color="var(--ok)"/>
-            <StatCard icon="⏳" label="AR Outstanding"          value={'$'+Math.round(pendingRevenue).toLocaleString()} color="var(--warn)" small/>
+            <StatCard icon="💰" label="Total Collected (All)"  value={totalRevenue.toLocaleString('en-US',{style:'currency',currency:'USD'})} color="var(--ok)"/>
+            <StatCard icon="⏳" label="AR Outstanding"          value={pendingRevenue.toLocaleString('en-US',{style:'currency',currency:'USD'})} color="var(--warn)" small/>
             <StatCard icon="🧾" label="Invoices Paid"           value={invoices.filter(i=>i.status==='Paid').length} sub={`of ${invoices.length} total`} small/>
             <StatCard icon="📅" label="Avg per Client"          value={clients.length?'$'+Math.round(totalRevenue/Math.max(clients.length,1)).toLocaleString():'$0'} small/>
           </div>
