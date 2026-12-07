@@ -17,3 +17,7 @@ assert.ok(calendar.includes("request.select('*').single()")&&calendar.includes('
 assert.ok(clients.includes('searchClientDocuments(docs,customFolders')&&clients.includes("client_id:String(detail.id)")&&clients.includes("onClick={()=>openTaskComposer(title)}"))
 assert.ok(!['alert(','confirm(','prompt('].some(x=>clients.includes(x)))
 console.log('PASS Round 5 local dates, DST, zone rollover, exact-scope document search and source contracts')
+
+assert.ok(calendar.includes("role === 'Super Admin' ? String(user?.email || '').trim() : ''"))
+assert.ok(!calendar.includes("!myTenantId||!employeeName||!can('edit','calendar')"))
+assert.ok(calendar.includes("!myTenantId||!calendarActor||!can('edit','calendar')"))

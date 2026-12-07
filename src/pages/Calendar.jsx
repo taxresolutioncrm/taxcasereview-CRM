@@ -83,7 +83,9 @@ function AppointmentClocks({date,time}){
 }
 
 export default function Calendar() {
-  const { user, employeeName, myTenantId, can } = useApp()
+  const { user, employeeName, myTenantId, can, role } = useApp()
+  // Platform owners intentionally have no employeeName in AppContext. Use their authenticated account identity; RLS remains authoritative.
+  const calendarActor = employeeName && employeeName !== 'Admin (Impersonating)' ? employeeName : role === 'Super Admin' ? String(user?.email || '').trim() : ''
   const isRomyLabsAdmin = window.location.hostname.toLowerCase() === 'admin.romylabs.com'
   const adminCalendarOwner = 'Romy Cruz'
   const [events,        setEvents]        = useState([])
@@ -104,7 +106,7 @@ export default function Calendar() {
   const [selectedEvent, setSelectedEvent] = useState(null)
   const [showForm,      setShowForm]      = useState(false)
   const [searchParams] = useSearchParams()
-  useEffect(() => { if (searchParams.get('new') === '1' && (isRomyLabsAdmin || (myTenantId && employeeName && can('edit','calendar')))) openNewForm(new Date()) }, [searchParams,myTenantId,employeeName,isRomyLabsAdmin,can])
+  useEffect(() => { if (searchParams.get('new') === '1' && (isRomyLabsAdmin || (myTenantId && calendarActor && can('edit','calendar')))) openNewForm(new Date()) }, [searchParams,myTenantId,calendarActor,isRomyLabsAdmin,can])
   const [dayMenuPos,    setDayMenuPos]    = useState(null)
   const [dayMenuDate,   setDayMenuDate]   = useState(null)
   const [showUnscheduled, setShowUnscheduled] = useState(true)
@@ -335,13 +337,13 @@ export default function Calendar() {
     if(!form.title?.trim()||!form.date){fail(tr('Title and date required','Se requieren título y fecha'));return}
     if(form.time&&!localAppointmentInstant(form.date,form.time.slice(0,5))){fail(tr('Choose a valid local start time','Seleccione una hora local válida'));return}
     if(isRomyLabsAdmin&&!PRODUCT_BOOKING_CONFIGS[form.product_id]){fail('Select a valid CRM / product');return}
-    if(!isRomyLabsAdmin&&(!myTenantId||!employeeName||!can('edit','calendar'))){fail(tr('Calendar edit permission and employee identity required','Se requiere permiso de edición e identidad del empleado'));return}
+    if(!isRomyLabsAdmin&&(!myTenantId||!calendarActor||!can('edit','calendar'))){fail(tr('Calendar edit permission and employee identity required','Se requiere permiso de edición e identidad del empleado'));return}
     if(!isRomyLabsAdmin&&form.client_id&&!clients.some(c=>String(c.id)===String(form.client_id))){fail(tr('Select an accessible client','Seleccione un cliente accesible'));return}
     saveLock.current=true;setSaving(true)
     try{
     const payload={title:form.title.trim(),clientName:form.clientName||'',client_id:form.client_id||null,
-      assignedTo:isRomyLabsAdmin?adminCalendarOwner:(form.assignedTo||employeeName),date:form.date,time:form.time||'',endTime:form.endTime||'',eventType:form.eventType||'Consultation Call',color:form.color||'bb',notes:form.notes||'',recurring:form.recurring||'none',status:form.status||'scheduled',updated_at:new Date().toISOString(),...(isRomyLabsAdmin?{product_id:form.product_id||'romylabs'}:{tenant_id:myTenantId})}
-    if(!isRomyLabsAdmin&&!form.id&&!form.client_id)payload.assignedTo=employeeName
+      assignedTo:isRomyLabsAdmin?adminCalendarOwner:(form.assignedTo||calendarActor),date:form.date,time:form.time||'',endTime:form.endTime||'',eventType:form.eventType||'Consultation Call',color:form.color||'bb',notes:form.notes||'',recurring:form.recurring||'none',status:form.status||'scheduled',updated_at:new Date().toISOString(),...(isRomyLabsAdmin?{product_id:form.product_id||'romylabs'}:{tenant_id:myTenantId})}
+    if(!isRomyLabsAdmin&&!form.id&&!form.client_id)payload.assignedTo=calendarActor
     let request
     if(form.id){
       request=supabase.from('calevents').update(payload).eq('id',form.id)
@@ -454,17 +456,17 @@ export default function Calendar() {
 
   function openNewForm(date,hour){
     if(saveLock.current)return
-    if(!isRomyLabsAdmin&&(!myTenantId||!employeeName||!can('edit','calendar'))){showToast(tr('Calendar edit permission required','Se requiere permiso de edición del calendario'));return}
+    if(!isRomyLabsAdmin&&(!myTenantId||!calendarActor||!can('edit','calendar'))){showToast(tr('Calendar edit permission required','Se requiere permiso de edición del calendario'));return}
     const d=new Date(date);d.setHours(hour??9,0,0,0)
     setSaveError('')
-    setForm({title:'',clientName:'',client_id:'',assignedTo:isRomyLabsAdmin?adminCalendarOwner:employeeName,date:localDateKey(d),time:String(d.getHours()).padStart(2,'0')+':00',endTime:'',eventType:'Consultation Call',color:'bb',notes:'',recurring:'none',status:'scheduled',...(isRomyLabsAdmin?{product_id:'romylabs'}:{})})
+    setForm({title:'',clientName:'',client_id:'',assignedTo:isRomyLabsAdmin?adminCalendarOwner:calendarActor,date:localDateKey(d),time:String(d.getHours()).padStart(2,'0')+':00',endTime:'',eventType:'Consultation Call',color:'bb',notes:'',recurring:'none',status:'scheduled',...(isRomyLabsAdmin?{product_id:'romylabs'}:{})})
     setShowForm(true);setDayMenuPos(null);setDayMenuDate(null)
   }
   function openEditForm(ev){
     if(saveLock.current)return
     if(!isRomyLabsAdmin&&(!myTenantId||!can('edit','calendar')||String(ev.tenant_id)!==String(myTenantId)))return
     setSaveError('')
-    setForm({...ev,title:ev.title||'',date:ev.date||'',time:(ev.time||'').slice(0,5),endTime:(ev.endTime||'').slice(0,5),notes:ev.notes||'',...(isRomyLabsAdmin?{product_id:ev.product_id||'romylabs'}:{}),assignedTo:isRomyLabsAdmin?adminCalendarOwner:(ev.assignedTo||employeeName)})
+    setForm({...ev,title:ev.title||'',date:ev.date||'',time:(ev.time||'').slice(0,5),endTime:(ev.endTime||'').slice(0,5),notes:ev.notes||'',...(isRomyLabsAdmin?{product_id:ev.product_id||'romylabs'}:{}),assignedTo:isRomyLabsAdmin?adminCalendarOwner:(ev.assignedTo||calendarActor)})
     setShowForm(true);setSelectedEvent(null)
   }
 
@@ -904,7 +906,7 @@ export default function Calendar() {
                     ) : (
                       <>
                         <option value="">{tr('Current employee','Empleado actual')}</option>
-                        {employeeName&&!employees.some(e=>e.name===employeeName)&&<option value={employeeName}>{employeeName}</option>}
+                        {calendarActor&&!employees.some(e=>e.name===calendarActor)&&<option value={calendarActor}>{calendarActor}</option>}
                         {employees.map(em => <option key={em.id} value={em.name}>{em.name}</option>)}
                       </>
                     )}
