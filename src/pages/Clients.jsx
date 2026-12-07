@@ -39,6 +39,7 @@ import { generatePOACoverLetterPdf } from '../lib/irsFormUtils'
 import { SMS_TEMPLATES, applySmsTemplate } from '../lib/smsTemplates'
 import { FIRM, label } from '../lib/firmBranding'
 import EditableNote from '../components/EditableNote'
+import { calculateClientPaymentSnapshot } from '../lib/clientPaymentSnapshot.mjs'
 import { rememberRecentClient } from '../lib/recentClients'
 import ClientIRSContacts from '../components/ClientIRSContacts'
 
@@ -785,6 +786,49 @@ function ClientWIPWidget({ clientId, clientName }) {
 
 const FILE_EXT_ICON = n => { const e=(n||'').split('.').pop().toLowerCase(); return {pdf:'📄',doc:'📝',docx:'📝',xls:'📊',xlsx:'📊',jpg:'🖼️',jpeg:'🖼️',png:'🖼️',tiff:'🖼️'}[e]||'📎' }
 const fmt = b => b<1024?b+'B':b<1048576?(b/1024).toFixed(1)+'KB':(b/1048576).toFixed(1)+'MB'
+
+
+function ClientPaymentSnapshot({clientId,tenantId,refreshKey}) {
+  const [result,setResult]=useState(null)
+  const scope=String(tenantId)+':'+String(clientId)
+  useEffect(()=>{
+    if(!tenantId||!clientId)return
+    let active=true,sequence=0
+    const refresh=async()=>{
+      const request=++sequence
+      try{
+        const rows=[]
+        for(let offset=0;;offset+=500){
+          const {data,error}=await supabase.from('payments').select('id,tenant_id,client_id,amount,status,payment_status,date,scheduled_date').eq('tenant_id',tenantId).eq('client_id',String(clientId)).order('id').range(offset,offset+499)
+          if(!active||request!==sequence)return
+          if(error)throw error
+          rows.push(...(data||[]))
+          if(!data||data.length<500)break
+        }
+        if(active&&request===sequence)setResult({scope,rows})
+      }catch(e){if(active&&request===sequence)setResult({scope,error:e.message||'Payment summary unavailable'})}
+    }
+    void refresh()
+    const channel=supabase.channel('payment-snapshot:'+scope+':'+crypto.randomUUID()).on('postgres_changes',{event:'*',schema:'public',table:'payments',filter:'tenant_id=eq.'+tenantId},payload=>{
+      if(payload.eventType==='DELETE'||String(payload.new?.client_id)===String(clientId)||String(payload.old?.client_id)===String(clientId))void refresh()
+    }).subscribe()
+    const timer=setInterval(refresh,30000)
+    window.addEventListener('focus',refresh)
+    return()=>{active=false;sequence++;clearInterval(timer);window.removeEventListener('focus',refresh);void supabase.removeChannel(channel)}
+  },[tenantId,clientId,refreshKey])
+  const snapshot=result?.scope===scope?result:null
+  const money=v=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v)
+  const today=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+  const summary=snapshot?.rows?calculateClientPaymentSnapshot(snapshot.rows,today,tenantId,clientId):null
+  return <section className="card" aria-label="Client payment snapshot" style={{marginBottom:12}}>
+    <div style={{fontSize:12,fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.06em',marginBottom:10}}>Payment Snapshot</div>
+    {snapshot?.error?<div role="alert" style={{color:'var(--bad)'}}>{snapshot.error}</div>:!summary?<div style={{color:'var(--t3)',fontSize:12}}>Loading verified payments…</div>:<>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:8}}>
+        {[['Collected this month',money(summary.collected)],['Upcoming scheduled',money(summary.upcoming)],['Overdue scheduled',money(summary.overdue)],['Outstanding scheduled',money(summary.outstanding)],['Next scheduled payment',summary.nextDate?summary.nextDate+' · '+money(summary.nextAmount):'None recorded']].map(([name,value])=><div key={name} style={{padding:10,border:'1px solid var(--br)',borderRadius:7,background:'var(--s2)'}}><div style={{fontSize:11,color:'var(--t3)'}}>{name}</div><strong style={{fontSize:14,color:'var(--tx)'}}>{value}</strong></div>)}
+      </div><div style={{marginTop:8,fontSize:11,color:'var(--t3)'}}>Only verified client-ID-linked payments. Outstanding scheduled is not the full contract balance.</div>
+    </>}
+  </section>
+}
 
 export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast, onLogged }) {
   const { can } = useApp()
@@ -1802,9 +1846,11 @@ export default function Clients() {
   const [noteFeedMode, setNoteFeedMode] = useState('case')
   const [caseNoteSearch,setCaseNoteSearch]=useState('')
   const [caseNoteType,setCaseNoteType]=useState('All')
+  const [caseNoteFlag,setCaseNoteFlag]=useState('All')
+  const [newNoteFlag,setNewNoteFlag]=useState('')
   const [quickActionsCollapsed,setQuickActionsCollapsed]=useState(false)
   const clientFileTopRef=useRef(null)
-  useEffect(()=>{setCaseNoteSearch('');setCaseNoteType('All');setQuickActionsCollapsed(false)},[detail?.id,myTenantId])
+  useEffect(()=>{setCaseNoteSearch('');setCaseNoteType('All');setCaseNoteFlag('All');setNewNoteFlag('');setQuickActionsCollapsed(false)},[detail?.id,myTenantId])
   const [notesExpanded, setNotesExpanded] = useState(false)
   const [newNote,     setNewNote]     = useState('')
   const [noteVisibleToClient, setNoteVisibleToClient] = useState(false)
@@ -2100,11 +2146,13 @@ export default function Clients() {
   // id, clientname, text, author, type, created_at, visible_to_client,
   // note_type, tenant_id. There is no 'content' column and no 'created_by'
   // column — the note text goes in 'text', the creator goes in 'author'.
-  async function insertClientNote({ clientname, content, created_by, created_at, note_type, visible_to_client }) {
+  async function insertClientNote({ clientname, content, created_by, created_at, note_type, visible_to_client, note_flag, client_id }) {
     if (!myTenantId) return { error: new Error('Office tenant is not resolved') }
     const payload = { tenant_id: myTenantId, clientname, text: content, author: created_by }
     if (created_at !== undefined) payload.created_at = created_at
     if (note_type !== undefined) payload.note_type = note_type
+    if (client_id !== undefined) payload.client_id = String(client_id)
+    if (note_flag && note_type==='Note' && ['Important','Next Step'].includes(note_flag)) payload.note_flag=note_flag
     if (visible_to_client !== undefined) payload.visible_to_client = visible_to_client
     const { error } = await supabase.from('client_notes').insert(payload)
     if (error) console.error('[client_notes] insert failed:', error)
@@ -2128,7 +2176,7 @@ export default function Clients() {
       supabase.from('tasks').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).not('deleted','is',true).order('dueDate',{ascending:true}).order('created_at',{ascending:true}),
       supabase.from('invoices').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).order('created_at',{ascending:false}),
       (clientId ? docsQuery.eq('client_id', String(clientId)) : docsQuery.eq('client', clientName)).order('created_at',{ascending:false}),
-      supabase.from('client_notes').select('id,client_id,clientname,text,author,type,note_type,visible_to_client,created_at,last_edited_at,last_edited_by_employee_id,last_edited_by_name,edit_version').eq('tenant_id', myTenantId).eq('clientname', clientName).order('created_at',{ascending:false}),
+      supabase.from('client_notes').select('id,client_id,clientname,text,author,type,note_type,visible_to_client,created_at,last_edited_at,last_edited_by_employee_id,last_edited_by_name,edit_version,note_flag').eq('tenant_id', myTenantId).eq('clientname', clientName).order('created_at',{ascending:false}),
       supabase.from('payments').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).order('created_at',{ascending:false}),
       supabase.from('sms_messages').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).order('created_at',{ascending:false}),
       supabase.from('deadlines').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).order('dueDate',{ascending:true}),
@@ -3006,7 +3054,7 @@ export default function Clients() {
       const {error:noteErr}=await insertClientNote({clientname:c.name,content,created_by:actor,created_at:new Date().toISOString()})
       if(noteErr){showToast('Saved, but failed to log note: '+noteErr.message);return}
       if(detail?.id===c.id){
-        const{data:notesData}=await supabase.from('client_notes').select('id,client_id,clientname,text,author,type,note_type,visible_to_client,created_at,last_edited_at,last_edited_by_employee_id,last_edited_by_name,edit_version').eq('tenant_id',myTenantId).eq('clientname',c.name).order('created_at',{ascending:false})
+        const{data:notesData}=await supabase.from('client_notes').select('id,client_id,clientname,text,author,type,note_type,visible_to_client,created_at,last_edited_at,last_edited_by_employee_id,last_edited_by_name,edit_version,note_flag').eq('tenant_id',myTenantId).eq('clientname',c.name).order('created_at',{ascending:false})
         if(notesData)setRelNotes(notesData)
       }
     }
@@ -3524,6 +3572,7 @@ export default function Clients() {
                       </optgroup>
                     ))}
                   </select>
+                  <select aria-label="New case note flag" value={newNoteFlag} onChange={e=>setNewNoteFlag(e.target.value)} style={{fontSize:11,padding:'5px 8px',width:'100%'}}><option value="">No Flag</option><option value="Important">Important</option><option value="Next Step">Next Step</option></select>
                   <label style={{display:'flex',alignItems:'center',gap:5,fontSize:11,color:'var(--t3)',cursor:'pointer',whiteSpace:'nowrap'}}>
                     <input type="checkbox" checked={noteVisibleToClient} onChange={e=>setNoteVisibleToClient(e.target.checked)}/>
                     Visible to client
@@ -3532,14 +3581,14 @@ export default function Clients() {
                     disabled={!newNote.trim()||addingNote}
                     onClick={async()=>{
                       setAddingNote(true)
-                      const {error}=await insertClientNote({clientname:c.name,content:newNote.trim(),created_by:resolveActorName(user, employees),visible_to_client:noteVisibleToClient,created_at:new Date().toISOString()})
+                      const {error}=await insertClientNote({clientname:c.name,client_id:c.id,content:newNote.trim(),created_by:resolveActorName(user, employees),note_type:'Note',note_flag:newNoteFlag,visible_to_client:noteVisibleToClient,created_at:new Date().toISOString()})
                       setAddingNote(false)
                       if(error){
                         console.error('client_notes insert error (full):', error)
                         showToast('Error: '+error.message+(error.hint?' | Hint: '+error.hint:'')+(error.details?' | Details: '+error.details:''))
                         return
                       }
-                      setNewNote('');setNoteVisibleToClient(false)
+                      setNewNote('');setNoteVisibleToClient(false);setNewNoteFlag('')
                       const{data}=await supabase.from('client_notes').select('*').eq('tenant_id',myTenantId).eq('clientname',c.name).order('created_at',{ascending:false})
                       if(data)setRelNotes(data)
                     }}>
@@ -3554,12 +3603,13 @@ export default function Clients() {
               {noteFeedMode==='case'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
                 <input type="text" aria-label="Search case notes" placeholder="Search case notes by keyword…" value={caseNoteSearch} onChange={e=>setCaseNoteSearch(e.target.value)} style={{flex:'1 1 180px',minWidth:0,padding:'8px 10px',border:'1px solid var(--br)',borderRadius:7,background:'var(--s2)',color:'var(--tx)'}}/>
                 <select aria-label="Filter case note type" value={caseNoteType} onChange={e=>setCaseNoteType(e.target.value)} style={{maxWidth:'100%',padding:8,border:'1px solid var(--br)',borderRadius:7,background:'var(--s2)',color:'var(--tx)'}}><option value="All">All Note Types</option>{[...new Set(['Note','Email','SMS','Call','Fax',...relNotes.filter(isProductivityCaseNote).map(productivityNoteType)])].map(t=><option key={t} value={t}>{t}</option>)}</select>
-                {(caseNoteSearch||caseNoteType!=='All')&&<button type="button" className="btn sec" onClick={()=>{setCaseNoteSearch('');setCaseNoteType('All')}}>Clear</button>}
+                <select aria-label="Filter case note flag" value={caseNoteFlag} onChange={e=>setCaseNoteFlag(e.target.value)} style={{padding:8,border:'1px solid var(--br)',borderRadius:7,background:'var(--s2)',color:'var(--tx)'}}><option value="All">All Flags</option><option value="None">No Flag</option><option value="Important">Important</option><option value="Next Step">Next Step</option></select>
+                {(caseNoteSearch||caseNoteType!=='All'||caseNoteFlag!=='All')&&<button type="button" className="btn sec" onClick={()=>{setCaseNoteSearch('');setCaseNoteType('All');setCaseNoteFlag('All')}}>Clear</button>}
               </div>}
               {(() => {
                 const q=caseNoteSearch.trim().toLowerCase()
-                const matchingNotes=relNotes.filter(n=>noteFeedMode==='case'?isProductivityCaseNote(n)&&(caseNoteType==='All'||productivityNoteType(n)===caseNoteType)&&(!q||[n.text,n.note_title,n.title,n.author,n.type,productivityNoteType(n)].map(v=>String(v??'')).join(' ').toLowerCase().includes(q)):!isProductivityCaseNote(n))
-                if(!matchingNotes.length)return <div style={{color:'var(--t3)',fontSize:13,textAlign:'center',padding:'20px 0'}}>{noteFeedMode==='case'&&(q||caseNoteType!=='All')?'No case notes match these filters.':'No notes yet.'}</div>
+                const matchingNotes=relNotes.filter(n=>noteFeedMode==='case'?isProductivityCaseNote(n)&&(caseNoteFlag==='All'||(caseNoteFlag==='None'?!n.note_flag:n.note_flag===caseNoteFlag))&&(caseNoteType==='All'||productivityNoteType(n)===caseNoteType)&&(!q||[n.text,n.note_title,n.title,n.author,n.type,productivityNoteType(n)].map(v=>String(v??'')).join(' ').toLowerCase().includes(q)):!isProductivityCaseNote(n))
+                if(!matchingNotes.length)return <div style={{color:'var(--t3)',fontSize:13,textAlign:'center',padding:'20px 0'}}>{noteFeedMode==='case'&&(q||caseNoteType!=='All'||caseNoteFlag!=='All')?'No case notes match these filters.':'No notes yet.'}</div>
                 const typeConfig = {
                   'Email':  { icon: '📧', color: '#2563eb', bg: 'rgba(37,99,235,.12)' },
                   'SMS':    { icon: '💬', color: '#0891b2', bg: 'rgba(8,145,178,.12)' },
@@ -3627,6 +3677,7 @@ export default function Clients() {
                                   <span style={{fontSize:10,fontWeight:700,padding:'2px 7px',borderRadius:99,background:tc.bg,color:tc.color}}>{tc.icon} {n.note_type}</span>
                                 )}
                                 <span style={{fontSize:11,color:'var(--t3)'}}>{n.created_at ? new Date(n.created_at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : ''}</span>
+                                {noteFeedMode==='case'&&['Important','Next Step'].includes(n.note_flag)&&<span style={{fontSize:10,fontWeight:700,color:'var(--tx)',background:'var(--s1)',border:'1px solid var(--br)',borderRadius:5,padding:'2px 5px'}}>{n.note_flag}</span>}
                                 {n.visible_to_client && <span style={{fontSize:10,fontWeight:700,color:'var(--ok)',background:'rgba(34,197,94,.12)',padding:'1px 7px',borderRadius:99}}>👁 Client can see this</span>}
                               </div>
                               {isLegacyProfileChange(n)
@@ -3655,6 +3706,7 @@ export default function Clients() {
           {/* Payments Tab */}
           {detailTab==='payments'&&(
             <div style={{padding:16}}>
+              <ClientPaymentSnapshot key={myTenantId+':'+c.id} clientId={c.id} tenantId={myTenantId} refreshKey={relPayments}/>
               <SavedCardsPanel
                 record={c} recordType="client" showToast={showToast}
                 onChanged={async()=>{ const {data}=await supabase.from('clients').select('*').eq('id',c.id).single(); if (data) setDetail(data) }}

@@ -13,7 +13,7 @@ import { FIRM } from '../lib/firmBranding'
 import { parseMoney, formatMoney } from '../lib/money'
 import BillingProductivity from './BillingProductivity'
 
-const EXTRA_ACTIVITIES=['Fax to IRS','Fax to State','Fax to RO','Created Labels','Resolution Search','BookWIP','Emailing Client','Resolution Documents','Financial Analysis','Added to Calendar']
+const EXTRA_ACTIVITIES=['Work File','Fax to IRS','Fax to State','Fax to RO','Created Labels','Resolution Search','BookWIP','Emailing Client','Resolution Documents','Financial Analysis','Added to Calendar']
 const activityKey=v=>String(v||'').trim().toLowerCase()
 const BLANK = {
   client_id: '', client_name: '', task_id: '', task_title: '',
@@ -109,6 +109,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   function openNew() {
     setForm({
       ...BLANK,
+      activity_type: activities.find(a=>activityKey(a.name)==='work file')?.name||'Work File',
       client_id: filterClientId || '',
       client_name: filterClient || '',
       date: new Date().toISOString().slice(0, 10),
