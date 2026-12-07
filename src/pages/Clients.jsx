@@ -795,6 +795,12 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
   const [folderSaving,setFolderSaving] = useState(false)
   const [folderDialog,setFolderDialog] = useState(null)
   const [folderDialogError,setFolderDialogError] = useState('')
+  const [documentAction,setDocumentAction]=useState(null)
+  const [documentActionBusy,setDocumentActionBusy]=useState(false)
+  const [documentActionError,setDocumentActionError]=useState('')
+  const documentActionLock=useRef(false)
+  const draggedDocument=useRef(null)
+  const documentScope=useRef('');documentScope.current=String(tenantId)+':'+String(clientId)
   const [uploading,  setUploading]  = useState(false)
   const [form,       setForm]       = useState({ docType:'IRS Docs', folderId:'', notes:'' })
   const [files,      setFiles]      = useState([])
@@ -821,6 +827,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     setDocs([])
     setCustomFolders([])
     setFolderDialog(null)
+    setDocumentAction(null);setDocumentActionError('');draggedDocument.current=null
     setSelectedDoc(null)
     setFolder('All')
     setForm({docType:'IRS Docs',folderId:'',notes:''})
@@ -1071,12 +1078,99 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     setUploading(false);setFiles([]);setUploadResults([]);setDropTarget('')
     if(fileRef.current)fileRef.current.value=''
   }
+
+  function documentDestination(target) {
+    if(DOC_FOLDERS.includes(target))return {docType:target,client_document_folder_id:null}
+    const custom=target?.startsWith('custom:')&&customFolders.find(f=>String(f.id)===target.slice(7))
+    return custom?{docType:custom.name,client_document_folder_id:custom.id}:null
+  }
+  const documentFolderKey=d=>d.client_document_folder_id?'custom:'+d.client_document_folder_id:(d.docType||'Other')
+  function beginDocumentAction(kind,doc,target='') {
+    if(!canUpload||documentActionLock.current||saving||uploadLock.current||!tenantId||!clientId||String(doc?.tenant_id)!==String(tenantId)||String(doc?.client_id)!==String(clientId))return
+    setPreviewExpanded(false);setDocumentActionError('')
+    setDocumentAction({kind,doc,target,name:doc.file_name||doc.name||'',scope:documentScope.current})
+  }
+  async function saveDocumentAction() {
+    const pending=documentAction
+    if(!pending||!canUpload||documentActionLock.current||saving||uploadLock.current||pending.scope!==documentScope.current)return
+    documentActionLock.current=true;setDocumentActionBusy(true);setDocumentActionError('')
+    let path='',insertAttempted=false,committed=false
+    try{
+      const exact=()=>supabase.from('documents').select('*').eq('tenant_id',tenantId).eq('client_id',String(clientId)).eq('id',pending.doc.id).maybeSingle()
+      const {data:doc,error:readError}=await exact()
+      if(readError||!doc||String(doc.tenant_id)!==String(tenantId)||String(doc.client_id)!==String(clientId))throw Error(readError?.message||'Document not authorized')
+      if(pending.scope!==documentScope.current)throw Error('Client changed')
+      for(const key of ['name','file_name','storage_path','docType','client_document_folder_id'])if((doc[key]??null)!==(pending.doc[key]??null))throw Error('Document changed. Close, refresh and try again.')
+      const original=doc.file_name||doc.name||'Document'
+      let message=''
+      if(pending.kind==='rename'||pending.kind==='move'){
+        let patch
+        if(pending.kind==='rename'){
+          const name=pending.name.trim(),extension=original.match(/(\.[^.]+)$/)?.[1]||''
+          if(!name||name.length>240||/[\x00-\x1f\x7f<>:"/\\|?*]/.test(name)||name==='.'||name==='..'||/[. ]$/.test(name))throw Error('Enter a valid filename of 1–240 characters.')
+          if(extension&&(!name.toLowerCase().endsWith(extension.toLowerCase())||name.length<=extension.length))throw Error('Keep the original extension: '+extension)
+          patch={name:name.replace(/\.[^.]+$/,'')||name,file_name:name}
+          if(doc.filename!=null)patch.filename=name
+          message='Document renamed: "'+original+'" → "'+name+'"'
+        }else{
+          patch=documentDestination(pending.target)
+          if(!patch||documentFolderKey(doc)===pending.target)throw Error('Choose a different folder.')
+          message='Document moved: "'+original+'" to '+patch.docType
+        }
+        let q=supabase.from('documents').update(patch).eq('tenant_id',tenantId).eq('client_id',String(clientId)).eq('id',doc.id)
+        for(const col of ['name','file_name','storage_path','docType','client_document_folder_id'])q=doc[col]==null?q.is(col,null):q.eq(col,doc[col])
+        const {data,error}=await q.select('*').maybeSingle()
+        if(error||!data)throw Error(error?.message||'Document changed or update was denied.')
+        committed=true
+        if(pending.scope===documentScope.current)setSelectedDoc(prev=>prev?.id===data.id?data:prev)
+      }else if(pending.kind==='copy'){
+        const dest=documentDestination(pending.target)
+        if(!dest||documentFolderKey(doc)===pending.target)throw Error('Choose a different folder.')
+        const source=doc.storage_path|| (String(doc.file_url||'').startsWith('storage://documents/')?String(doc.file_url).slice('storage://documents/'.length):'')
+        if(!source||!source.startsWith(String(tenantId)+'/'))throw Error('Original private file path is unavailable.')
+        if(Number(doc.file_size)>100*1024*1024)throw Error('File exceeds 100 MB.')
+        const {data:blob,error:downloadError}=await supabase.storage.from('documents').download(source)
+        if(downloadError||!blob)throw Error(downloadError?.message||'Original file unavailable.')
+        if(blob.size>100*1024*1024)throw Error('File exceeds 100 MB.')
+        if(!/\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png|tif|tiff)$/i.test(original))throw Error('Unsupported file type.')
+        if(pending.scope!==documentScope.current)throw Error('Client changed')
+        const file=new File([blob],original,{type:blob.type||'application/octet-stream'})
+        const copyId=crypto.randomUUID()
+        path=String(tenantId)+'/docs/'+String(clientId)+'/'+String(dest.client_document_folder_id||dest.docType).replace(/[^a-zA-Z0-9._-]+/g,'-')+'/copy-'+copyId+'_'+original.replace(/[^a-zA-Z0-9._-]+/g,'-')
+        if(file.size>6*1024*1024){
+          const {data:{session}}=await supabase.auth.getSession()
+          if(!session?.access_token)throw Error('Session expired.')
+          await new Promise((resolve,reject)=>{const uploader=new tus.Upload(file,{endpoint:SUPABASE_URL+'/storage/v1/upload/resumable',retryDelays:[0,3000,5000,10000,20000],headers:{authorization:'Bearer '+session.access_token,'x-upsert':'false'},uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,metadata:{bucketName:'documents',objectName:path,contentType:file.type,cacheControl:'3600'},chunkSize:6*1024*1024,onError:reject,onSuccess:resolve});uploader.start()})
+        }else{
+          const {error}=await supabase.storage.from('documents').upload(path,file,{upsert:false,contentType:file.type})
+          if(error)throw error
+        }
+        if(pending.scope!==documentScope.current)throw Error('Client changed')
+        const fresh=await exact()
+        if(fresh.error||!fresh.data||fresh.data.storage_path!==doc.storage_path||fresh.data.file_name!==doc.file_name||documentFolderKey(fresh.data)!==documentFolderKey(doc))throw Error('Source changed during copying.')
+        insertAttempted=true
+        const {data,error}=await supabase.from('documents').insert({id:copyId,tenant_id:tenantId,client_id:String(clientId),client:clientName,clientname:clientName,name:doc.name||original,file_name:original,original_file_name:doc.original_file_name||original,notes:doc.notes||'',...dest,storage_path:path,file_url:'storage://documents/'+path,file_size:file.size,upload_batch_id:copyId,created_at:new Date().toISOString()}).select('id,storage_path').maybeSingle()
+        if(error||!data||data.storage_path!==path)throw Error(error?.message||'Copy record not confirmed.')
+        committed=true
+        message='Document copied: "'+original+'" to '+dest.docType
+      }else throw Error('Unknown document action.')
+      if(pending.scope===documentScope.current){setDocumentAction(null);await loadDocs();if(pending.kind!=='rename')setFolder(pending.target);showToast(message)}
+      if(onLogged)try{await onLogged('📁 '+message)}catch{showToast('Document saved; activity log could not be confirmed.')}
+    }catch(error){
+      // Never remove storage after an attempted insert: an ambiguous response may represent a committed record.
+      if(path&&!insertAttempted&&!committed)await supabase.storage.from('documents').remove([path]).catch(()=>{})
+      if(pending.scope===documentScope.current)setDocumentActionError((error?.message||'Document action failed')+(path&&insertAttempted&&!committed?' — refresh before retrying; copy status is uncertain.':''))
+    }finally{documentActionLock.current=false;setDocumentActionBusy(false)}
+  }
+
   function documentDropProps(destination) {
     const isFileDrag = e => Array.from(e.dataTransfer?.types||[]).includes('Files')
+    const internal=e=>!!draggedDocument.current&&Array.from(e.dataTransfer?.types||[]).includes('application/x-shared-client-document')
     return {
-      onDragOver: e => { if(!isFileDrag(e))return; e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=canUpload&&!saving&&!uploadLock.current?'copy':'none';if(canUpload&&!saving)setDropTarget(destination) },
+      onDragOver: e => { if(internal(e)){if(documentDestination(destination)&&canUpload&&!documentActionLock.current){e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='move';setDropTarget(destination)}return} if(!isFileDrag(e))return; e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=canUpload&&!saving&&!uploadLock.current?'copy':'none';if(canUpload&&!saving)setDropTarget(destination) },
       onDragLeave: e => { if(!e.currentTarget.contains(e.relatedTarget))setDropTarget('') },
       onDrop: e => {
+        if(internal(e)){e.preventDefault();e.stopPropagation();setDropTarget('');const d=draggedDocument.current;draggedDocument.current=null;if(documentDestination(destination))beginDocumentAction('move',d,destination);return}
         if(!isFileDrag(e))return
         e.preventDefault();e.stopPropagation();setDropTarget('')
         if(!canUpload||saving||uploadLock.current||!clientId||!tenantId)return
@@ -1516,6 +1610,12 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
             onClick={()=>setFolderDialog(null)} style={{fontSize:11}}>Cancel</button>
         </div>
       </div>}
+      {documentAction&&<div role="dialog" aria-label="Document action" style={{padding:'10px 14px',display:'grid',gap:8,background:'var(--s2)',borderBottom:'1px solid var(--br)'}}>
+        <strong>{documentAction.kind==='rename'?'Rename document':documentAction.kind==='copy'?'Copy to Folder':'Move document'}</strong>
+        {documentAction.kind==='rename'?<input aria-label="Document filename" autoFocus maxLength={240} disabled={documentActionBusy} value={documentAction.name} onChange={e=>setDocumentAction(p=>({...p,name:e.target.value}))}/>:<select aria-label="Destination folder" disabled={documentActionBusy} value={documentAction.target} onChange={e=>setDocumentAction(p=>({...p,target:e.target.value}))}><option value="">Select destination folder</option>{DOC_FOLDERS.filter(f=>f!==documentFolderKey(documentAction.doc)).map(f=><option key={f} value={f}>{f}</option>)}{flattenedFolders.filter(f=>'custom:'+f.id!==documentFolderKey(documentAction.doc)).map(f=><option key={f.id} value={'custom:'+f.id}>{'— '.repeat(f.depth)}{f.name}</option>)}</select>}
+        {documentActionError&&<div role="alert" style={{color:'var(--bad)'}}>{documentActionError}</div>}
+        <div style={{display:'flex',gap:8}}><button type="button" className="btn pri" disabled={documentActionBusy||(documentAction.kind!=='rename'&&!documentAction.target)} onClick={saveDocumentAction}>{documentActionBusy?'Working…':documentAction.kind==='rename'?'Save':documentAction.kind==='copy'?'Copy':'Move'}</button><button type="button" className="btn sec" disabled={documentActionBusy} onClick={()=>setDocumentAction(null)}>Cancel</button></div>
+      </div>}
       {/* Three-pane Documents workspace with independently scrolling folders, files and PDF. */}
       <div data-testid="client-docs-workspace" style={{width:'100%',maxWidth:'100%',overflowX:'auto',overflowY:'hidden'}}>
       <div style={{display:'grid',gridTemplateColumns:'200px minmax(270px,0.9fr) minmax(370px,1.3fr)',minWidth:840,height:'min(68vh,760px)',minHeight:460,overflow:'hidden'}}>
@@ -1565,7 +1665,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
 
         <div data-testid="client-docs-list" style={{minWidth:0,minHeight:0,overflowY:'auto',overscrollBehaviorY:'contain',background:'var(--sf)',borderRight:'1px solid var(--br)'}}>
           <div style={{position:'sticky',top:0,zIndex:2,padding:'8px 10px',background:'var(--s2)',borderBottom:'1px solid var(--br)',fontWeight:800,fontSize:10,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.06em'}}>Files ({visible.length})</div>
-          {visible.map(d=><div key={d.id} onClick={()=>selectPreview(d)} data-testid="client-doc-row"
+          {visible.map(d=><div key={d.id} onClick={()=>selectPreview(d)} data-testid="client-doc-row" draggable={canUpload&&!saving&&!documentActionBusy} onDragStart={e=>{draggedDocument.current=d;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-shared-client-document',String(d.id));e.dataTransfer.setData('text/plain',d.file_name||d.name||'Document')}} onDragEnd={()=>{draggedDocument.current=null;setDropTarget('')}}
             style={{display:'grid',gridTemplateColumns:'34px minmax(0,1fr)',gap:9,padding:'10px 11px',borderBottom:'1px solid var(--br)',cursor:'pointer',background:selectedDoc?.id===d.id?'var(--blt)':'transparent'}}>
             <div style={{fontSize:25,textAlign:'center'}}>{FILE_EXT_ICON(d.file_name||d.name)}</div>
             <div style={{minWidth:0}}>
@@ -1583,6 +1683,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
               <button className="btn sec" type="button" style={{fontSize:10,padding:"4px 8px"}} onClick={()=>setPreviewExpanded(true)}>Expand Preview ⛶</button>
               {docAiAction(selectedDoc)}
               <button className="btn sec" type="button" onClick={()=>openClientDoc(selectedDoc)}>Open ↗</button>
+              {canUpload&&<><button type="button" className="btn sec" disabled={documentActionBusy||saving} onClick={()=>beginDocumentAction('rename',selectedDoc)}>Rename</button><button type="button" className="btn sec" disabled={documentActionBusy||saving} onClick={()=>beginDocumentAction('copy',selectedDoc)}>Copy to Folder</button><button type="button" className="btn sec" disabled={documentActionBusy||saving} onClick={()=>beginDocumentAction('move',selectedDoc)}>Move</button></>}
               <button type="button" onClick={()=>delDoc(selectedDoc)} style={{fontSize:10,padding:"4px 8px",color:"var(--bad)",background:"rgba(239,68,68,.12)",border:"1px solid rgba(239,68,68,.3)",borderRadius:6}}>Delete</button>
             </div>
             {docAiSummaries[String(selectedDoc.id)] && <div style={{padding:10,fontSize:12,maxHeight:130,overflowY:"auto"}}><strong>✦ AI Summary</strong><div>{docAiSummaries[String(selectedDoc.id)]}</div></div>}
