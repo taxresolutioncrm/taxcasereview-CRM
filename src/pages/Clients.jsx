@@ -57,6 +57,15 @@ const IRS_STATUS_OPTIONS = ['ACS','RO','Notice Status','Queue for ACS','Currentl
 const STATE_STATUS_OPTIONS = IRS_STATUS_OPTIONS.filter(status => status !== 'RO')
 const isLegacyProfileChange = n => n?.note_type === 'System' && /^\s*✏️\s*Updated:/i.test(n?.text || '')
 const isHumanCaseNote = n => !['System','Email','SMS','Fax','Call'].includes(n?.note_type) && !isLegacyProfileChange(n)
+const productivityNoteType = n => {
+  const raw=String(n?.note_type||n?.type||'Note').trim()
+  return ['Note','Email','SMS','Call','Fax','System'].find(t=>t.toLowerCase()===raw.toLowerCase())||raw||'Note'
+}
+const isProductivityCaseNote = n => productivityNoteType(n)!=='System' && !isLegacyProfileChange(n)
+const US_ROSTER_STATES = 'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' ')
+const US_ROSTER_NAMES = 'Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|District of Columbia|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming'.split('|')
+const rosterStateKey = v => {const raw=String(v??'').trim().replace(/\s+/g,' ').toUpperCase();const index=US_ROSTER_NAMES.findIndex(n=>n.toUpperCase()===raw);return index>=0?US_ROSTER_STATES[index]:raw==='WASHINGTON, D.C.'||raw==='D.C.'||raw==='WASHINGTON DC'?'DC':raw}
+
 const BLANK_DEP = { name:'', ssn:'', dob:'', relationship:'Child' }
 const BLANK = {
   clientType:'Individual', name:'', business_name:'', taxAssociate:'', clientAdmin:'', salesRep:'', phone:'', phone2:'', email:'',
@@ -131,7 +140,7 @@ function PhoneLink({val, name}) {
     </span>
   )
 }
-function DR({label,val,name,entityId,onLogged,showToast}) {
+function DR({label,val,name,entityId,onLogged,showToast,copyValue,onCopy}) {
   const isPhone = label==='Phone'||label==='Phone 2'||label==='Phone2'
   const renderVal = () => {
     if (!val) return <span style={{color:'var(--t3)'}}>—</span>
@@ -146,7 +155,8 @@ function DR({label,val,name,entityId,onLogged,showToast}) {
   return (
     <div style={{display:'flex',borderBottom:'1px solid var(--br)',padding:'7px 0',gap:12}}>
       <div style={{minWidth:130,fontSize:10,fontWeight:700,textTransform:'uppercase',letterSpacing:'.05em',color:'var(--t3)',paddingTop:1}}>{label}</div>
-      <div style={{flex:1,fontSize:13,color:'var(--tx)'}}>{renderVal()}</div>
+      <div style={{flex:1,minWidth:0,overflowWrap:'anywhere',fontSize:13,color:'var(--tx)'}}>{renderVal()}</div>
+      {String(copyValue??'').trim()&&onCopy&&<button type="button" className="btn sec" aria-label={'Copy '+label} title={'Copy '+label} style={{fontSize:10,padding:'3px 7px',alignSelf:'flex-start',flexShrink:0}} onClick={()=>onCopy(copyValue)}>Copy</button>}
     </div>
   )
 }
@@ -1635,6 +1645,7 @@ export default function Clients() {
   const [filterStatus,   setFilterStatus]   = useState('All')
   const [filterRep,      setFilterRep]      = useState('All')
   const [filterPipeline, setFilterPipeline] = useState('All')
+  const [filterState,setFilterState]=useState('All')
   const [clientSearch, setClientSearch] = useState('')
   // Sync TopBar search into local clientSearch so both inputs work
   useEffect(() => { setClientSearch(searchQ) }, [searchQ])
@@ -1688,6 +1699,11 @@ export default function Clients() {
   const [docForm,     setDocForm]     = useState({ name:'', docType:'IRS Notice', notes:'' })
   const [relNotes,    setRelNotes]    = useState([])
   const [noteFeedMode, setNoteFeedMode] = useState('case')
+  const [caseNoteSearch,setCaseNoteSearch]=useState('')
+  const [caseNoteType,setCaseNoteType]=useState('All')
+  const [quickActionsCollapsed,setQuickActionsCollapsed]=useState(false)
+  const clientFileTopRef=useRef(null)
+  useEffect(()=>{setCaseNoteSearch('');setCaseNoteType('All');setQuickActionsCollapsed(false)},[detail?.id,myTenantId])
   const [notesExpanded, setNotesExpanded] = useState(false)
   const [newNote,     setNewNote]     = useState('')
   const [noteVisibleToClient, setNoteVisibleToClient] = useState(false)
@@ -2073,6 +2089,7 @@ export default function Clients() {
   }
   const repOptions = useMemo(() => ['All', ...Array.from(new Set(clients.map(c => c.assignedTo).filter(Boolean))).sort()], [clients])
   const pipelineOptions = useMemo(() => ['All', ...Array.from(new Set(clients.map(c => c.pipelineStage).filter(Boolean))).sort()], [clients])
+  const stateOptions=useMemo(()=>[...new Set([...US_ROSTER_STATES,...clients.map(c=>rosterStateKey(c.state)).filter(Boolean)])].sort(),[clients])
   const filtered = useMemo(() => {
     const q = clientSearch.toLowerCase().trim()
     return clients
@@ -2081,6 +2098,7 @@ export default function Clients() {
       .filter(c => filterStatus==='All' || (c.status||'Active')===filterStatus)
       .filter(c => filterRep==='All' || (c.assignedTo||'')===filterRep)
       .filter(c => filterPipeline==='All' || (c.pipelineStage||'')===filterPipeline)
+      .filter(c => filterState==='All' || (filterState==='__missing__'?!rosterStateKey(c.state):rosterStateKey(c.state)===filterState))
       .filter(c => !q || (
         (c.name||'').toLowerCase().includes(q) ||
         (c.email||'').toLowerCase().includes(q) ||
@@ -2094,7 +2112,7 @@ export default function Clients() {
         (c.spouseName||'').toLowerCase().includes(q) ||
         (c.tags||'').toLowerCase().includes(q)
       ))
-  }, [clients, clientSearch, showArchived, filter, filterStatus, filterRep, filterPipeline])
+  }, [clients, clientSearch, showArchived, filter, filterStatus, filterRep, filterPipeline, filterState])
 
   // Sort
   const sortedFiltered = useMemo(() => [...filtered].sort((a, b) => {
@@ -2853,6 +2871,7 @@ export default function Clients() {
     const si=stageIdx(c)
     // Palette for the flow chips (PIPELINE_STAGES have no colors of their own).
     const STAGE_PALETTE=['#6366f1','#8b5cf6','#3b82f6','#0ea5e9','#06b6d4','#14b8a6','#10b981','#84cc16','#f59e0b','#f97316','#ef4444','#ec4899','#64748b']
+    const copyContactField=value=>makeContactCopy([String(value)])()
     const copyContactInfo=async()=>{
       const personal=[c.street,[c.city,c.state].filter(Boolean).join(', '),c.zip].filter(Boolean).join(', ')
       const business=[c.biz_street,[c.biz_city,c.biz_state].filter(Boolean).join(', '),c.biz_zip].filter(Boolean).join(', ')
@@ -2864,8 +2883,10 @@ export default function Clients() {
         personal && `Personal Address: ${personal}`,
         business && `Business Address: ${business}`,
       ].filter(Boolean)
-      await navigator.clipboard.writeText(lines.join('\n'))
-      showToast('Contact info copied')
+      await makeContactCopy(lines)()
+    }
+    const makeContactCopy=lines=>async()=>{
+      try{await navigator.clipboard.writeText(lines.join('\n'));showToast('Contact info copied')}catch{showToast('Clipboard access blocked. Select and copy the values manually.')}
     }
     const applyOfficeLabel=async(value)=>{
       const next=String(value||'').trim()
@@ -2968,7 +2989,8 @@ export default function Clients() {
     }
 
     return (
-      <div style={{maxWidth:960,margin:'0 auto'}}>
+      <div ref={clientFileTopRef} style={{maxWidth:960,margin:'0 auto'}}>
+        <div style={{position:'sticky',top:4,zIndex:4,height:0,display:'flex',justifyContent:'flex-end',pointerEvents:'none'}}><button type="button" className="btn sec" aria-label="Back to top of client file" style={{pointerEvents:'auto',alignSelf:'flex-start',fontSize:11,marginTop:4}} onClick={()=>{const el=document.querySelector('.page-content');const behavior=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';if(el)el.scrollTo({top:0,behavior});else clientFileTopRef.current?.scrollIntoView({behavior,block:'start'})}}>↑ Back to Top</button></div>
         {/* Account documentation guard — intercepts navigation until employee confirms visit notes */}
         <ClientVisitGuard clientId={c.id} tenantId={myTenantId} />
         {toast&&<div className="toast show">{toast}</div>}
@@ -3191,8 +3213,8 @@ export default function Clients() {
 
         {/* Action Buttons */}
         <div className="card" style={{marginBottom:12}}>
-          <div style={{fontSize:10,fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.06em',marginBottom:10}}>Quick Actions</div>
-          <div style={{minWidth:0,width:'100%'}}>
+          <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:quickActionsCollapsed?0:10}}><div style={{fontSize:10,fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.06em'}}>Quick Actions</div><button type="button" className="btn sec" aria-expanded={!quickActionsCollapsed} aria-controls="shared-client-quick-actions" style={{fontSize:11,padding:'4px 8px'}} onClick={()=>setQuickActionsCollapsed(v=>!v)}>{quickActionsCollapsed?'Expand +':'Minimize −'}</button></div>
+          <div id="shared-client-quick-actions" hidden={quickActionsCollapsed} style={{minWidth:0,width:'100%',display:quickActionsCollapsed?'none':undefined}}>
           <div className="client-quick-actions-grid" style={{display:'grid',gridTemplateColumns:'repeat(11, minmax(0, 1fr))',alignItems:'stretch',gap:6,minWidth:0,width:'100%'}}>
             <ActionBtn color="#0891b2" icon="📅" label="Schedule" sub="Book Appointment" onClick={()=>setBookingClient(c)}/>
             <ActionBtn color="#7c3aed" icon="✅" label="Add Task" sub="Assign Work" onClick={()=>openTaskComposer()}/>
@@ -3428,8 +3450,15 @@ export default function Clients() {
                 <button type="button" className="btn sec" aria-pressed={noteFeedMode==='case'} onClick={()=>setNoteFeedMode('case')}>Case Notes</button>
                 <button type="button" className="btn sec" aria-pressed={noteFeedMode==='history'} onClick={()=>setNoteFeedMode('history')}>History</button>
               </div>
-              {relNotes.filter(n=>noteFeedMode==='case'?isHumanCaseNote(n):!isHumanCaseNote(n)).length===0&&<div style={{color:'var(--t3)',fontSize:13,textAlign:'center',padding:'20px 0'}}>No notes yet.</div>}
-              {relNotes.some(n=>noteFeedMode==='case'?isHumanCaseNote(n):!isHumanCaseNote(n)) && (() => {
+              {noteFeedMode==='case'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
+                <input type="text" aria-label="Search case notes" placeholder="Search case notes by keyword…" value={caseNoteSearch} onChange={e=>setCaseNoteSearch(e.target.value)} style={{flex:'1 1 180px',minWidth:0,padding:'8px 10px',border:'1px solid var(--br)',borderRadius:7,background:'var(--s2)',color:'var(--tx)'}}/>
+                <select aria-label="Filter case note type" value={caseNoteType} onChange={e=>setCaseNoteType(e.target.value)} style={{maxWidth:'100%',padding:8,border:'1px solid var(--br)',borderRadius:7,background:'var(--s2)',color:'var(--tx)'}}><option value="All">All Note Types</option>{[...new Set(['Note','Email','SMS','Call','Fax',...relNotes.filter(isProductivityCaseNote).map(productivityNoteType)])].map(t=><option key={t} value={t}>{t}</option>)}</select>
+                {(caseNoteSearch||caseNoteType!=='All')&&<button type="button" className="btn sec" onClick={()=>{setCaseNoteSearch('');setCaseNoteType('All')}}>Clear</button>}
+              </div>}
+              {(() => {
+                const q=caseNoteSearch.trim().toLowerCase()
+                const matchingNotes=relNotes.filter(n=>noteFeedMode==='case'?isProductivityCaseNote(n)&&(caseNoteType==='All'||productivityNoteType(n)===caseNoteType)&&(!q||[n.text,n.note_title,n.title,n.author,n.type,productivityNoteType(n)].map(v=>String(v??'')).join(' ').toLowerCase().includes(q)):!isProductivityCaseNote(n))
+                if(!matchingNotes.length)return <div style={{color:'var(--t3)',fontSize:13,textAlign:'center',padding:'20px 0'}}>{noteFeedMode==='case'&&(q||caseNoteType!=='All')?'No case notes match these filters.':'No notes yet.'}</div>
                 const typeConfig = {
                   'Email':  { icon: '📧', color: '#2563eb', bg: 'rgba(37,99,235,.12)' },
                   'SMS':    { icon: '💬', color: '#0891b2', bg: 'rgba(8,145,178,.12)' },
@@ -3453,7 +3482,7 @@ export default function Clients() {
                 const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
                 const startOfWeek = new Date(startOfToday); startOfWeek.setDate(startOfWeek.getDate() - 7)
                 const todayNotes = [], weekNotes = [], monthMap = new Map()
-                relNotes.filter(n=>noteFeedMode==='case'?isHumanCaseNote(n):!isHumanCaseNote(n)).forEach(n => {
+                matchingNotes.forEach(n => {
                   const d = n.created_at ? new Date(n.created_at) : null
                   if (d && d >= startOfToday) todayNotes.push(n)
                   else if (d && d >= startOfWeek) weekNotes.push(n)
@@ -3473,7 +3502,7 @@ export default function Clients() {
                     <div style={{fontSize:11,fontWeight:700,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--t3)',marginBottom:8}}>{sec.label}</div>
                     <div style={{display:'flex',flexDirection:'column',gap:8}}>
                       {sec.notes.map((n,i) => {
-                        const tc = typeConfig[n.note_type] || typeConfig['Note']
+                        const tc = typeConfig[productivityNoteType(n)] || typeConfig['Note']
                         // Exact name match first; fall back to first-name-only match for
                         // older notes saved before resolveActorName (e.g. "romy" instead
                         // of "Romy Cruz") so their avatar still resolves correctly.
@@ -3501,8 +3530,10 @@ export default function Clients() {
                               </div>
                               {isLegacyProfileChange(n)
                                 ? <div style={{fontSize:13,color:'var(--tx)'}}>✏️ Client profile updated (legacy change details hidden)</div>
-                                : n.note_type === 'System'
+                                : productivityNoteType(n) === 'System'
                                   ? <div style={{fontSize:13,color:'var(--tx)',whiteSpace:'pre-wrap'}}>{n.text}</div>
+                                  : productivityNoteType(n)==='Email'
+                                    ? <details key={String(c.id)+':'+String(n.id||i)}><summary style={{cursor:'pointer',fontSize:12,color:'var(--blue)',fontWeight:600}}>{n.note_title||n.title||'Email body'} — Expand / collapse</summary><div style={{marginTop:8}}><EditableNote note={n} kind="client" onSaved={patch=>setRelNotes(prev=>prev.map(x=>x.id===patch.id?patch:x))} onReload={()=>loadRelated(c.name)}/></div></details>
                                   : <EditableNote
                                       note={n}
                                       kind="client"
@@ -3867,11 +3898,11 @@ export default function Clients() {
                   {officeOptions.map(o=><option key={o} value={o}>{o}</option>)}
                 </select>
               </div>
-              <DR label="Phone"   val={c.phone} name={c.name} entityId={c.id} showToast={showToast} onLogged={()=>{ loadRelated(c.name) }}/>
-              <DR label="Phone 2" val={c.phone2} name={c.name} entityId={c.id} showToast={showToast} onLogged={()=>{ loadRelated(c.name) }}/>
-              <DR label="Email"   val={c.email ? <span style={{color:'var(--blue)',cursor:'pointer',textDecoration:'underline'}} title="Send email" onClick={()=>setQuickEmail({ name:c.name, email:c.email })}>{c.email} ✉️</span> : null}/>
-              <DR label={c.business_name ? "Personal Address" : "Address"} val={[c.street,c.city,c.state,c.zip].filter(Boolean).join(', ')}/>
-              <DR label="Business Address" val={[c.biz_street,c.biz_city,c.biz_state,c.biz_zip].filter(Boolean).join(', ')}/>
+              <DR label="Phone"   val={c.phone} name={c.name} entityId={c.id} showToast={showToast} onLogged={()=>{ loadRelated(c.name) }} copyValue={c.phone} onCopy={copyContactField}/>
+              <DR label="Phone 2" val={c.phone2} name={c.name} entityId={c.id} showToast={showToast} onLogged={()=>{ loadRelated(c.name) }} copyValue={c.phone2} onCopy={copyContactField}/>
+              <DR label="Email"   val={c.email ? <span style={{color:'var(--blue)',cursor:'pointer',textDecoration:'underline'}} title="Send email" onClick={()=>setQuickEmail({ name:c.name, email:c.email })}>{c.email} ✉️</span> : null} copyValue={c.email} onCopy={copyContactField}/>
+              <DR label={c.business_name ? "Personal Address" : "Address"} val={[c.street,c.city,c.state,c.zip].filter(Boolean).join(', ')} copyValue={[c.street,c.city,c.state,c.zip].filter(Boolean).join(', ')} onCopy={copyContactField}/>
+              <DR label="Business Address" val={[c.biz_street,c.biz_city,c.biz_state,c.biz_zip].filter(Boolean).join(', ')} copyValue={[c.biz_street,c.biz_city,c.biz_state,c.biz_zip].filter(Boolean).join(', ')} onCopy={copyContactField}/>
               {c.contactPerson  && <DR label="Contact Person" val={c.contactPerson}/>}
               {c.businessType   && <DR label="Business Type"  val={c.businessType}/>}
               {c.industry       && <DR label="Industry"       val={c.industry}/>}
@@ -4671,6 +4702,7 @@ export default function Clients() {
               style={{fontSize:12,padding:'4px 8px',borderRadius:6,border:'1px solid var(--br)',background:'var(--s2)',color:'var(--tx)',cursor:'pointer',maxWidth:160}}>
               {pipelineOptions.map(p=><option key={p} value={p}>{p==='All'?'All Stages':p}</option>)}
             </select>
+            <select aria-label="Filter by state" value={filterState} onChange={e=>setFilterState(e.target.value)} style={{fontSize:12,padding:'4px 8px',borderRadius:6,border:'1px solid var(--br)',background:'var(--s2)',color:'var(--tx)',cursor:'pointer',maxWidth:170}}><option value="All">All States</option><option value="__missing__">No State</option>{stateOptions.map(st=><option key={st} value={st}>{US_ROSTER_NAMES[US_ROSTER_STATES.indexOf(st)]||st}</option>)}</select>
             <button className="btn pri" onClick={()=>{setForm(BLANK);setModal(true)}}>+ Add Client</button>
           </div>
         </div>
