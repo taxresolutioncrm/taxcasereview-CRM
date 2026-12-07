@@ -703,7 +703,7 @@ export default function Sidebar({ onChatUnreadChange, chatPanelOpen = false } = 
     <>
       {mobileNavOpen && <div className="sidebar-backdrop" onClick={() => setMobileNavOpen(false)} />}
       <aside className={`sidebar${mobileNavOpen ? ' mobile-open' : ''}`}>
-      <div className="brand" onClick={() => navigate('/')} style={{flexDirection:'column',alignItems:'center',padding: logoUrl ? 0 : '8px 12px',gap:4,position:'relative',background:'#0C1F35'}}>
+      <div className={`brand${logoUrl && (myTenantId || activeTenantId) === '61a89aef-0e7e-4ea2-b222-44ab2024655a' ? ' tcr-brand-logo' : ''}`} onClick={() => navigate('/')} style={{flexDirection:'column',alignItems:'center',padding: logoUrl ? 0 : '8px 12px',gap:4,position:'relative',background:'#0C1F35'}}>
         <button className="sidebar-close-btn" onClick={(e)=>{e.stopPropagation();setMobileNavOpen(false)}} aria-label="Close menu">×</button>
         {(activeTenantId === CENTURION_TENANT_ID || user?.email?.toLowerCase().endsWith('@centurionfirm.com'))
           ? <div style={{width:'100%',padding:'8px 12px',boxSizing:'border-box'}}>

@@ -308,3 +308,17 @@ html.light .tax-dashboard-news-rail .tax-dashboard-tip-panel {
   background: #f7fbf7 !important;
   color: #24364c !important;
 }
+
+/* TCR's original navy/red/gold wordmark needs its light backing surface.
+   Preserve the logo artwork, layout and every other office's branding. */
+html:not(.light) .sidebar .brand.tcr-brand-logo {
+  background: #ffffff !important;
+  border-bottom-color: #dbe4ee !important;
+}
+html:not(.light) .sidebar .brand.tcr-brand-logo img {
+  filter: none !important;
+}
+html:not(.light) .sidebar .brand.tcr-brand-logo .sidebar-close-btn {
+  color: #10263c !important;
+  background: #eef3f8 !important;
+}
