@@ -2837,6 +2837,15 @@ export default function Clients() {
     clientId:detail?.id,clientName:detail?.name,tenantId:myTenantId,user,
   })
 
+  const accountViewRef=useRef(null)
+  useEffect(()=>{
+    if(!detail?.id||String(detail.id)!==String(urlId)||!myTenantId||String(detail.tenant_id)!==String(myTenantId)||!user?.id){accountViewRef.current=null;return}
+    const key=[myTenantId,user.id,detail.id].join(':')
+    if(accountViewRef.current?.key===key)return
+    const eventId=crypto.randomUUID();accountViewRef.current={key,eventId}
+    supabase.rpc('shared_record_account_view',{p_client_id:String(detail.id),p_tenant_id:myTenantId,p_event_id:eventId}).then(({error,data})=>{if(error||data!==true){console.warn('Account view tracking failed',error?.code||'not acknowledged');if(accountViewRef.current?.key===key)showToast('Account view could not be recorded.')}}).catch(()=>{if(accountViewRef.current?.key===key)showToast('Account view could not be recorded.')})
+  },[detail?.id,detail?.tenant_id,urlId,myTenantId,user?.id])
+
   // ── Detail View ──────────────────────────────────────────────────────────────
   if (detail) {
     const c=detail
