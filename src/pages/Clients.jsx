@@ -1756,6 +1756,75 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
   )
 }
 
+
+function LinkedAccounts({clientId,tenantId,editable,onNavigate}) {
+  const [links,setLinks]=useState([]),[matches,setMatches]=useState([]),[query,setQuery]=useState(''),[chosen,setChosen]=useState(''),[relationship,setRelationship]=useState('Spouse'),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
+  const [loading,setLoading]=useState(true)
+  const [pendingRemoval,setPendingRemoval]=useState(null)
+  const lock=useRef(false),alive=useRef(true),seq=useRef(0)
+  const es=document.documentElement.lang?.startsWith('es')
+  const tr=(en,sp)=>es?sp:en
+  async function load(){
+    const request=++seq.current
+    setLoading(true)
+    try{
+      const rows=[]
+      for(let offset=0;;offset+=500){
+        const {data,error}=await supabase.from('shared_client_links').select('client_a,client_b,relationship').eq('tenant_id',tenantId).or('client_a.eq.'+clientId+',client_b.eq.'+clientId).order('client_a').order('client_b').order('relationship').range(offset,offset+499)
+        if(error)throw error
+        rows.push(...(data||[]));if(!data||data.length<500)break
+      }
+      const ids=[...new Set(rows.map(r=>r.client_a===String(clientId)?r.client_b:r.client_a))]
+      const records=[]
+      for(let offset=0;offset<ids.length;offset+=100){
+        const {data,error}=await supabase.from('clients').select('id,name,custnum').eq('tenant_id',tenantId).in('id',ids.slice(offset,offset+100)).is('deleted_at',null)
+        if(error)throw error
+        records.push(...(data||[]))
+      }
+      if(alive.current&&request===seq.current)setLinks(rows.map(r=>({...r,other:records.find(c=>c.id===(r.client_a===String(clientId)?r.client_b:r.client_a))})).filter(r=>r.other))
+    }catch(e){if(alive.current&&request===seq.current)setMessage(tr('Could not load linked accounts: ','No se pudieron cargar las cuentas: ')+e.message)}
+    finally{if(alive.current&&request===seq.current)setLoading(false)}
+  }
+  useEffect(()=>{alive.current=true;void load();return()=>{alive.current=false;seq.current++}},[clientId,tenantId])
+  useEffect(()=>{
+    let active=true
+    setMatches([]);setChosen('')
+    if(!editable||query.trim().length<2)return
+    const value=query.trim().replace(/[%_,()\\]/g,' ')
+    const timer=setTimeout(async()=>{
+      const {data,error}=await supabase.from('clients').select('id,name,custnum').eq('tenant_id',tenantId).neq('id',String(clientId)).is('deleted_at',null).or('archived.is.null,archived.eq.false').or('name.ilike.%'+value+'%,custnum.ilike.%'+value+'%').order('name').limit(30)
+      if(active){if(error)setMessage(error.message);else setMatches(data||[])}
+    },250)
+    return()=>{active=false;clearTimeout(timer)}
+  },[query,clientId,tenantId,editable])
+  async function change(remove){
+    if(!editable||lock.current||(!remove&&!matches.some(c=>c.id===chosen)))return
+    if(remove&&pendingRemoval!==remove)return
+    lock.current=true;setBusy(true);setMessage('')
+    try{
+      const [a,b]=[String(clientId),String(chosen)].sort()
+      const row=remove||{client_a:a,client_b:b,relationship}
+      if(!remove&&a===b)throw Error(tr('Cannot link an account to itself.','No se puede vincular una cuenta consigo misma.'))
+      const request=remove?supabase.from('shared_client_links').delete().eq('tenant_id',tenantId).eq('client_a',row.client_a).eq('client_b',row.client_b).eq('relationship',row.relationship):supabase.from('shared_client_links').insert({tenant_id:tenantId,client_a:a,client_b:b,relationship})
+      const {data,error}=await request.select('client_a,client_b').maybeSingle()
+      if(error||!data)throw Error(error?.code==='23505'?tr('Relationship already exists.','La relación ya existe.'):error?.message||tr('Change not confirmed.','Cambio no confirmado.'))
+      if(alive.current){setPendingRemoval(null);setMessage(remove?tr('Relationship removed.','Relación eliminada.'):tr('Account linked.','Cuenta vinculada.'));setQuery('');setChosen('');await load()}
+    }catch(e){if(alive.current)setMessage(e.message)}
+    finally{lock.current=false;if(alive.current)setBusy(false)}
+  }
+  return <section className="card" style={{marginBottom:12}} aria-label={tr('Linked Accounts','Cuentas vinculadas')}>
+    <div style={{fontSize:12,fontWeight:700,color:'var(--t3)',textTransform:'uppercase',marginBottom:8}}>{tr('Linked Accounts','Cuentas vinculadas')}</div>
+    {loading?<div>{tr('Loading…','Cargando…')}</div>:links.length===0?<div style={{fontSize:12,color:'var(--t3)'}}>{tr('No linked accounts.','No hay cuentas vinculadas.')}</div>:links.map(r=><div key={r.client_a+':'+r.client_b+':'+r.relationship} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'8px 0',borderBottom:'1px solid var(--br)'}}><button type="button" className="btn sec" onClick={()=>onNavigate(r.other.id)}>{r.other.name} {r.other.custnum?' · #'+r.other.custnum:''}</button><span style={{fontSize:12,color:'var(--t2)'}}>{r.relationship==='Spouse'?tr('Spouse','Cónyuge'):tr('Business','Empresa')}</span>{editable&&<button type="button" className="btn sec" disabled={busy} onClick={()=>setPendingRemoval(r)}>{tr('Remove','Eliminar')}</button>}</div>)}
+    {editable&&pendingRemoval&&<div role="group" aria-label={tr('Confirm relationship removal','Confirmar eliminación de relación')} style={{marginTop:10,padding:10,border:'1px solid var(--br)',borderRadius:8,background:'var(--s2)'}}><div style={{fontSize:12,color:'var(--tx)',marginBottom:8}}>{tr('Remove the relationship with ','¿Eliminar la relación con ')}<strong>{pendingRemoval.other.name}</strong>? {tr('Both client accounts remain intact.','Ambas cuentas permanecerán intactas.')}</div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" className="btn sec" disabled={busy} onClick={()=>setPendingRemoval(null)}>{tr('Cancel','Cancelar')}</button><button type="button" className="btn pri" disabled={busy} onClick={()=>change(pendingRemoval)}>{tr('Remove relationship','Eliminar relación')}</button></div></div>}
+    {editable&&<div style={{display:'grid',gap:8,marginTop:10}}>
+      <input aria-label={tr('Search client accounts','Buscar cuentas')} placeholder={tr('Search name or account number…','Buscar nombre o número de cuenta…')} value={query} disabled={busy} onChange={e=>setQuery(e.target.value)} />
+      <select aria-label={tr('Select account','Seleccionar cuenta')} value={chosen} disabled={busy} onChange={e=>setChosen(e.target.value)}><option value="">{tr('Select existing account','Seleccionar cuenta existente')}</option>{matches.map(c=><option key={c.id} value={c.id}>{c.name}{c.custnum?' · #'+c.custnum:''}</option>)}</select>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><select aria-label={tr('Relationship','Relación')} value={relationship} disabled={busy} onChange={e=>setRelationship(e.target.value)}><option value="Spouse">{tr('Spouse','Cónyuge')}</option><option value="Business">{tr('Business','Empresa')}</option></select><button type="button" className="btn pri" disabled={!chosen||busy} onClick={()=>change(null)}>{tr('Link account','Vincular cuenta')}</button></div>
+    </div>}
+    {message&&<div role="status" style={{fontSize:12,marginTop:8,color:'var(--tx)'}}>{message}</div>}
+  </section>
+}
+
 export default function Clients() {
   const navigate = useNavigate()
   const { id: urlId } = useParams()
@@ -1848,6 +1917,14 @@ export default function Clients() {
   const [caseNoteType,setCaseNoteType]=useState('All')
   const [caseNoteFlag,setCaseNoteFlag]=useState('All')
   const [newNoteFlag,setNewNoteFlag]=useState('')
+  const [flagSaving,setFlagSaving]=useState('')
+  const flagLock=useRef(false)
+  async function changeExistingFlag(n,client,flag){
+    if(flagLock.current||!can('edit','clients')||!myTenantId||String(n.client_id)!==String(client.id)||!isProductivityCaseNote(n))return
+    flagLock.current=true;setFlagSaving(n.id)
+    try{const {data,error}=await supabase.rpc('shared_set_note_flag',{p_note_id:n.id,p_client_id:String(client.id),p_expected:n.note_flag??null,p_flag:flag||null});if(error||data!==true)throw Error(error?.message||'Note changed. Refresh and retry.');setRelNotes(prev=>prev.map(x=>x.id===n.id?{...x,note_flag:flag||null}:x));showToast('Flag updated')}
+    catch(e){showToast(e.message)}finally{flagLock.current=false;setFlagSaving('')}
+  }
   const [quickActionsCollapsed,setQuickActionsCollapsed]=useState(false)
   const clientFileTopRef=useRef(null)
   useEffect(()=>{setCaseNoteSearch('');setCaseNoteType('All');setCaseNoteFlag('All');setNewNoteFlag('');setQuickActionsCollapsed(false)},[detail?.id,myTenantId])
@@ -3422,6 +3499,7 @@ export default function Clients() {
           {/* Overview Tab */}
           {detailTab==='overview'&&(
             <div style={{padding:16}}>
+              <LinkedAccounts key={myTenantId+':'+c.id} clientId={c.id} tenantId={myTenantId} editable={can('edit','clients')} onNavigate={id=>navigate('/clients/'+encodeURIComponent(id))}/>
               {(relNotes.some(isHumanCaseNote)||c.notes)&&(
                 <div style={{marginBottom:12}}>
                   <div style={{fontSize:11,fontWeight:700,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--t3)',marginBottom:6}}>Case Notes</div>
@@ -3572,7 +3650,7 @@ export default function Clients() {
                       </optgroup>
                     ))}
                   </select>
-                  <select aria-label="New case note flag" value={newNoteFlag} onChange={e=>setNewNoteFlag(e.target.value)} style={{fontSize:11,padding:'5px 8px',width:'100%'}}><option value="">No Flag</option><option value="Important">Important</option><option value="Next Step">Next Step</option></select>
+                  <select aria-label="New case note flag" disabled={!can('edit','clients')} value={newNoteFlag} onChange={e=>setNewNoteFlag(e.target.value)} style={{fontSize:11,padding:'5px 8px',width:'100%'}}><option value="">No Flag</option><option value="Important">Important</option><option value="Next Step">Next Step</option></select>
                   <label style={{display:'flex',alignItems:'center',gap:5,fontSize:11,color:'var(--t3)',cursor:'pointer',whiteSpace:'nowrap'}}>
                     <input type="checkbox" checked={noteVisibleToClient} onChange={e=>setNoteVisibleToClient(e.target.checked)}/>
                     Visible to client
@@ -3581,7 +3659,7 @@ export default function Clients() {
                     disabled={!newNote.trim()||addingNote}
                     onClick={async()=>{
                       setAddingNote(true)
-                      const {error}=await insertClientNote({clientname:c.name,client_id:c.id,content:newNote.trim(),created_by:resolveActorName(user, employees),note_type:'Note',note_flag:newNoteFlag,visible_to_client:noteVisibleToClient,created_at:new Date().toISOString()})
+                      const {error}=await insertClientNote({clientname:c.name,client_id:c.id,content:newNote.trim(),created_by:resolveActorName(user, employees),note_type:'Note',note_flag:can('edit','clients')?newNoteFlag:'',visible_to_client:noteVisibleToClient,created_at:new Date().toISOString()})
                       setAddingNote(false)
                       if(error){
                         console.error('client_notes insert error (full):', error)
@@ -3677,6 +3755,7 @@ export default function Clients() {
                                   <span style={{fontSize:10,fontWeight:700,padding:'2px 7px',borderRadius:99,background:tc.bg,color:tc.color}}>{tc.icon} {n.note_type}</span>
                                 )}
                                 <span style={{fontSize:11,color:'var(--t3)'}}>{n.created_at ? new Date(n.created_at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : ''}</span>
+                                {noteFeedMode==='case'&&can('edit','clients')&&String(n.client_id)===String(c.id)&&isProductivityCaseNote(n)&&<select aria-label="Change case note flag" value={n.note_flag||''} disabled={!!flagSaving} onChange={e=>changeExistingFlag(n,c,e.target.value)} style={{fontSize:11,maxWidth:'100%',background:'var(--s2)',color:'var(--tx)'}}><option value="">{document.documentElement.lang?.startsWith('es')?'Sin bandera':'No Flag'}</option><option value="Important">{document.documentElement.lang?.startsWith('es')?'Importante':'Important'}</option><option value="Next Step">{document.documentElement.lang?.startsWith('es')?'Próximo paso':'Next Step'}</option></select>}
                                 {noteFeedMode==='case'&&['Important','Next Step'].includes(n.note_flag)&&<span style={{fontSize:10,fontWeight:700,color:'var(--tx)',background:'var(--s1)',border:'1px solid var(--br)',borderRadius:5,padding:'2px 5px'}}>{n.note_flag}</span>}
                                 {n.visible_to_client && <span style={{fontSize:10,fontWeight:700,color:'var(--ok)',background:'rgba(34,197,94,.12)',padding:'1px 7px',borderRadius:99}}>👁 Client can see this</span>}
                               </div>
