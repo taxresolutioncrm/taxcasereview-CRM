@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useApp } from '../context/AppContext'
 import { FIRM, label } from '../lib/firmBranding'
 import { hasPlanFeature } from '../lib/planTiers'
+import SalesUserPermissions from '../components/settings/SalesUserPermissions'
 
 // Scope queries to current tenant when FIRM.tenantId is available (platform admin sessions)
 function tf(q) { return FIRM.tenantId ? q.eq('tenant_id', FIRM.tenantId) : q }
@@ -1091,6 +1092,7 @@ export default function Employees() {
                     <span>ℹ️</span>
                     <span>Customize access for each section. These override the default role permissions. Click a role above (Info tab) to reset to defaults.</span>
                   </div>
+                  {editing && <SalesUserPermissions key={myTenantId+':'+editing} tenantId={myTenantId} userId={user?.id} employeeId={editing} />}
                   {PERM_SECTIONS.map(section => {
                     const currentLevel = form[section.key] ?? 1
                     return (
