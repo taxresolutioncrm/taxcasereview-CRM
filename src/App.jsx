@@ -1,5 +1,5 @@
 import React from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from './lib/supabase'
 import { Suspense, lazy, useEffect } from 'react'
 import { AppProvider, useApp } from './context/AppContext'
@@ -661,6 +661,10 @@ function AuthRouter() {
   )
 }
 
+// Keep the existing route tree under one stable data-router root so useBlocker
+// has its required context without remounting the authenticated shell.
+const appRouter = createBrowserRouter([{ path: '*', element: <AuthRouter /> }], { basename: '/' })
+
 export default function App() {
   // Proactively evict a stale long-lived SPA after a production release.
   // This prevents one TaxRes-family office from continuing to run an older
@@ -712,9 +716,7 @@ export default function App() {
 
   return (
     <AppProvider>
-      <BrowserRouter basename="/">
-        <AuthRouter />
-      </BrowserRouter>
+      <RouterProvider router={appRouter} />
     </AppProvider>
   )
 }
