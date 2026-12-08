@@ -6,7 +6,7 @@ import { PIPELINE_STAGES, DEFAULT_PIPELINE_STAGE, pipelineStageLabel, CASE_SERVI
 import { NOTE_TEMPLATES } from '../lib/noteTemplates'
 import { logActivity, getActor } from '../lib/activityLog'
 import DeleteConfirmModal from '../components/DeleteConfirmModal'
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import IRSFormFiller from '../components/IRSFormFiller'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -1953,6 +1953,8 @@ export default function Clients() {
   const [loadingRel,  setLoadingRel]  = useState(false)
   const [detailTab,   setDetailTabRaw] = useState(() => searchParams.get('tab') || 'overview')
   const clientTabsRef = useRef(null)
+  const clientTabScroll = useRef(null)
+  const restoredClientScroll = useRef(null)
   useEffect(()=>{
     const el=clientTabsRef.current
     if(!el) return
@@ -1965,30 +1967,39 @@ export default function Clients() {
     }
   },[detailTab,detail?.id])
 
-  function setDetailTab(tab) {
-    const el = document.querySelector('.page-content')
-    const y = el ? el.scrollTop : 0
+  // Preserve the viewport on in-file tab changes, not on account navigation.
+  function captureClientTabScroll() {
+    const el = clientTabsRef.current?.closest('.page-content')
+    if (!el || !detail) return
+    clientTabScroll.current = { el, id: detail.id, top: el.scrollTop, left: clientTabsRef.current.scrollLeft }
+  }
+  useLayoutEffect(() => {
+    const saved = clientTabScroll.current
+    clientTabScroll.current = null
+    if (!saved || saved.id !== detail?.id || !saved.el.isConnected) return
+    // Restore before paint. Reserve only the space necessary to keep the
+    // previous position when the newly selected panel is shorter.
+    const panel = clientFileTopRef.current
+    if (!panel) return
+    panel.style.minHeight = ''
+    const deficit = saved.top + saved.el.clientHeight - saved.el.scrollHeight
+    if (deficit > 0) panel.style.minHeight = (panel.getBoundingClientRect().height + deficit) + 'px'
+    saved.el.scrollTop = saved.top
+    if (clientTabsRef.current) clientTabsRef.current.scrollLeft = saved.left
+  }, [detailTab, taskSubTab, detail?.id])
+  useLayoutEffect(() => {
+    const panel = clientFileTopRef.current
+    return () => { if (panel) panel.style.minHeight = '' }
+  }, [detail?.id])
+  function setDetailTab(tab, preserveScroll = true) {
+    if (tab === detailTab && preserveScroll) return
+    if (preserveScroll) captureClientTabScroll()
     setDetailTabRaw(tab)
     setSearchParams(prev => {
       const next = new URLSearchParams(prev)
       next.set('tab', tab)
       return next
-    }, { replace: true })
-    if (!el) return
-    // Fixed-delay reapply wasn't enough -- whatever resets scroll (browser
-    // scroll anchoring, async content settling, or both) can still happen
-    // after the last timed reapply ended. Instead, lock scrollTop to y
-    // using a MutationObserver that reapplies it on every DOM change for a
-    // full second, catching anything content-driven immediately rather
-    // than on a guessed delay. Deliberately NOT also listening for scroll
-    // events here -- that would fight genuine user scrolling during the
-    // lock window, which is worse than the original bug.
-    let active = true
-    const reapply = () => { if (active) el.scrollTop = y }
-    reapply()
-    const observer = new MutationObserver(reapply)
-    observer.observe(el, { childList: true, subtree: true, attributes: true })
-    setTimeout(() => { active = false; observer.disconnect() }, 1000)
+    }, { replace: true, preventScrollReset: true })
   }
   const [fillerClient, setFillerClient] = useState(null)
   const [bookingClient, setBookingClient] = useState(null)
@@ -2164,7 +2175,8 @@ export default function Clients() {
 
   // Restore scroll position once related data has finished loading (page height stable)
   useEffect(() => {
-    if (!detail || loadingRel) return
+    if (!detail || loadingRel || restoredClientScroll.current === detail.id) return
+    restoredClientScroll.current = detail.id
     const key = `clientScroll_${detail.id}`
     const saved = sessionStorage.getItem(key)
     if (saved) {
@@ -2172,6 +2184,7 @@ export default function Clients() {
       requestAnimationFrame(() => { if (el) el.scrollTop = parseInt(saved, 10) || 0 })
     }
   }, [detail?.id, loadingRel])
+  useEffect(() => { if (!detail) restoredClientScroll.current = null }, [detail?.id])
   // Fast path: arriving directly at /clients/:id (e.g. clicking a record,
   // a deep link, or a page refresh) shouldn't wait on the entire client
   // list to download first just to find one row client-side. Fetch that
@@ -3070,7 +3083,7 @@ export default function Clients() {
     // Record actual opens, not client creation or dashboard list rendering.
     // History is intentionally local to this employee, tenant and browser.
     if (c?.id && myTenantId && user?.email) rememberRecentClient(myTenantId, user.email, c)
-    if (!opts.preserveTab) setDetailTab('overview')
+    if (!opts.preserveTab) setDetailTab('overview', false)
     setDetail(c)
     setRelCases([]);setRelTasks([]);setRelInvoices([]);setRelSms([]);setRelDeadlines([])
     loadRelated(c.name, c.id)
@@ -3892,7 +3905,7 @@ export default function Clients() {
                   {key:'tasks', label:'✅ Tasks'},
                   {key:'time',  label:'⏱️ Time & Billing'},
                 ].map(t=>(
-                  <button key={t.key} onClick={()=>setTaskSubTab(t.key)} style={{
+                  <button key={t.key} onClick={()=>{if(taskSubTab!==t.key){captureClientTabScroll();setTaskSubTab(t.key)}}} style={{
                     padding:'8px 16px', borderRadius:'8px 8px 0 0',
                     border:'1px solid var(--br)', borderBottom: taskSubTab===t.key ? '1px solid var(--sf)' : '1px solid var(--br)',
                     background: taskSubTab===t.key ? 'var(--sf)' : 'var(--s2)',
