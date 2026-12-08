@@ -127,31 +127,47 @@ export default function ClientVisitAudit() {
   }
 
   return (
-    <div style={{ maxWidth: 1100, margin: '0 auto', padding: '24px 16px' }}>
+    <div className="client-visit-audit" style={{ maxWidth: 1240, margin: '0 auto', padding: 'clamp(12px, 2vw, 24px)', color: 'var(--tx)' }}>
+      <style>{`
+        .client-visit-audit { color-scheme: dark; }
+        html.light .client-visit-audit { color-scheme: light; }
+        .client-visit-audit .audit-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; align-items: end; }
+        .client-visit-audit .audit-filters label { min-width: 0; color: var(--t2); }
+        .client-visit-audit .audit-filters input, .client-visit-audit .audit-filters select { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--b2c); border-radius: 8px; background: var(--s2); color: var(--tx); font: inherit; font-size: 13px; }
+        .client-visit-audit .audit-filters input:focus-visible, .client-visit-audit .audit-filters select:focus-visible, .client-visit-audit button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+        .client-visit-audit .audit-actions { display:flex; flex-wrap:wrap; gap:8px; grid-column: 1 / -1; justify-content: flex-end; }
+        .client-visit-audit .audit-actions button { min-height:40px; justify-content:center; }
+        .client-visit-audit .audit-table { overflow-x:auto; scrollbar-width:thin; scrollbar-color:var(--t3) transparent; }
+        .client-visit-audit .audit-table::-webkit-scrollbar { height:8px; }
+        .client-visit-audit .audit-table::-webkit-scrollbar-thumb { background:var(--t3); border-radius:8px; }
+        .client-visit-audit .audit-table tbody tr:hover td { cursor:default; }
+        .client-visit-audit .audit-method { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--b2c); border-radius:6px; padding:4px 8px; background:var(--s2); color:var(--tx); font-size:12px; font-weight:600; white-space:nowrap; }
+        @media(max-width:600px){ .client-visit-audit .audit-actions button { flex:1 1 120px; } }
+      `}</style>
       {/* Header */}
       <div style={{ marginBottom: 20 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>📋 Account Documentation Audit</h1>
-        <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--t2,#555)' }}>
+        <h1 style={{ margin: 0, fontSize: 23, fontWeight: 750, color: 'var(--tx)' }}>📋 Account Documentation Audit</h1>
+        <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--t2)' }}>
           Visit records for all client account sessions. Only office admins can view this report.
         </p>
       </div>
 
       {/* Filters */}
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18, alignItems: 'flex-end' }}>
+      <div className="audit-filters" style={{ background: 'var(--sf)', border: '1px solid var(--br)', borderRadius: 12, padding: 16, marginBottom: 16 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
           From
           <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
-            style={{ padding: '7px 10px', borderRadius: 6, border: '1.5px solid var(--border,#ddd)', fontSize: 13 }} />
+             />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
           To
           <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
-            style={{ padding: '7px 10px', borderRadius: 6, border: '1.5px solid var(--border,#ddd)', fontSize: 13 }} />
+             />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
           Employee
           <select value={empFilter} onChange={e => setEmpFilter(e.target.value)}
-            style={{ padding: '7px 10px', borderRadius: 6, border: '1.5px solid var(--border,#ddd)', fontSize: 13, minWidth: 160 }}>
+            >
             <option value="">All employees</option>
             {employees.map(e => <option key={e} value={e}>{e}</option>)}
           </select>
@@ -159,31 +175,31 @@ export default function ClientVisitAudit() {
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
           Method
           <select value={methodFilter} onChange={e => setMethodFilter(e.target.value)}
-            style={{ padding: '7px 10px', borderRadius: 6, border: '1.5px solid var(--border,#ddd)', fontSize: 13, minWidth: 150 }}>
+            >
             <option value="">All methods</option>
             {Object.entries(METHOD_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-        <button className="btn" onClick={load} style={{ padding: '8px 16px', fontSize: 13, alignSelf: 'flex-end' }}>
+        <div className="audit-actions"><button type="button" className="btn" onClick={load} style={{ padding: '8px 16px', fontSize: 13, alignSelf: 'flex-end' }}>
           Refresh
         </button>
-        <button className="btn" onClick={exportCsv} disabled={visible.length === 0}
-          style={{ padding: '8px 16px', fontSize: 13, alignSelf: 'flex-end', marginLeft: 'auto' }}>
+        <button type="button" className="btn" onClick={exportCsv} disabled={visible.length === 0}
+          style={{ padding: '8px 16px', fontSize: 13, alignSelf: 'flex-end' }}>
           ↓ Export CSV
-        </button>
+        </button></div>
       </div>
 
       {/* Summary strip */}
-      <div style={{ fontSize: 13, color: 'var(--t2,#555)', marginBottom: 12 }}>
+      <div role="status" style={{ fontSize: 13, color: 'var(--t2)', marginBottom: 12, fontWeight: 600 }}>
         {loading ? 'Loading…' : error ? '' : `${visible.length} visit${visible.length !== 1 ? 's' : ''} shown`}
         {!loading && !error && rows.length > 0 && visible.length !== rows.length && (
-          <span style={{ marginLeft: 8, color: 'var(--t3,#888)' }}>({rows.length} total)</span>
+          <span style={{ marginLeft: 8, color: 'var(--t2)' }}>({rows.length} total)</span>
         )}
       </div>
 
       {/* Error */}
       {error && (
-        <div style={{ padding: '12px 16px', borderRadius: 8, background: '#fef2f2', border: '1.5px solid #fca5a5', color: '#dc2626', fontSize: 14, marginBottom: 16 }}>
+        <div role="alert" style={{ padding: '12px 16px', borderRadius: 8, background: 'var(--bdt)', border: '1px solid var(--bad)', color: 'var(--tx)', fontSize: 14, marginBottom: 16 }}>
           {error.includes('permission') || error.includes('denied') || error.includes('not allowed')
             ? 'Access denied. This report is restricted to office admins.'
             : 'Could not load visit report: ' + error}
@@ -192,37 +208,33 @@ export default function ClientVisitAudit() {
 
       {/* Table */}
       {!loading && !error && (
-        <div style={{ overflowX: 'auto', borderRadius: 10, border: '1.5px solid var(--border,#ddd)' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+        <div className="audit-table" role="region" aria-label="Account visit records" tabIndex={0} style={{ background: 'var(--sf)', borderRadius: 12, border: '1px solid var(--b2c)' }}>
+          <table style={{ width: '100%', minWidth: 720, borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
-              <tr style={{ background: 'var(--bg2,#f8f9fa)', borderBottom: '2px solid var(--border,#ddd)' }}>
+              <tr style={{ background: 'var(--s2)', borderBottom: '2px solid var(--b2c)' }}>
                 {['Employee','Client','Opened','Duration','Method','IDs'].map(h => (
-                  <th key={h} style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 700, whiteSpace: 'nowrap', color: 'var(--t1,#111)' }}>{h}</th>
+                  <th key={h} style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 700, whiteSpace: 'nowrap', color: 'var(--tx)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {visible.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--t3,#888)' }}>
-                    No visits match the current filters.
+                  <td colSpan={6} style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--t2)' }}>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--tx)', marginBottom: 4 }}>No visits to display</div>
+                    <div>{rows.length ? 'No visits match the current filters. Try another date range, employee or method.' : 'No visit records were returned. Refresh to check again.'}</div>
                   </td>
                 </tr>
               ) : visible.map(r => (
-                <tr key={r.visit_id} style={{ borderBottom: '1px solid var(--border,#eee)' }}>
+                <tr key={r.visit_id} style={{ borderBottom: '1px solid var(--br)' }}>
                   <td style={{ padding: '10px 12px', fontWeight: 600, whiteSpace: 'nowrap' }}>{r.employee_name || '—'}</td>
                   <td style={{ padding: '10px 12px' }}>{r.client_name || '—'}</td>
-                  <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: 'var(--t2,#555)' }}>{fmt(r.opened_at)}</td>
+                  <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: 'var(--t2)' }}>{fmt(r.opened_at)}</td>
                   <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>{dur(r.opened_at, r.closed_at)}</td>
                   <td style={{ padding: '10px 12px' }}>
                     {r.completion_method ? (
-                      <span style={{
-                        display: 'inline-block', padding: '3px 10px', borderRadius: 20,
-                        fontSize: 11, fontWeight: 700, letterSpacing: 0.3,
-                        background: (METHOD_COLOR[r.completion_method] || '#888') + '1a',
-                        color: METHOD_COLOR[r.completion_method] || '#888',
-                        border: '1.5px solid ' + (METHOD_COLOR[r.completion_method] || '#888') + '44',
-                      }}>
+                      <span className="audit-method">
+                        <span aria-hidden="true" style={{width:8,height:8,borderRadius:'50%',background:METHOD_COLOR[r.completion_method] || 'var(--t2)'}} />
                         {METHOD_LABELS[r.completion_method] || r.completion_method}
                       </span>
                     ) : '—'}
@@ -230,17 +242,17 @@ export default function ClientVisitAudit() {
                   <td style={{ padding: '10px 12px' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                       {r.visit_id && (
-                        <span style={{ fontSize: 11, color: 'var(--t3,#888)', fontFamily: 'monospace' }}>
+                        <span style={{ fontSize: 11, color: 'var(--t2)', fontFamily: 'monospace' }}>
                           visit: {r.visit_id.slice(0, 8)}…
                         </span>
                       )}
                       {r.billing_entry_id && (
-                        <span style={{ fontSize: 11, color: 'var(--t3,#888)', fontFamily: 'monospace' }}>
+                        <span style={{ fontSize: 11, color: 'var(--t2)', fontFamily: 'monospace' }}>
                           billing: {r.billing_entry_id.slice(0, 8)}…
                         </span>
                       )}
                       {r.note_id && (
-                        <span style={{ fontSize: 11, color: 'var(--t3,#888)', fontFamily: 'monospace' }}>
+                        <span style={{ fontSize: 11, color: 'var(--t2)', fontFamily: 'monospace' }}>
                           note: {r.note_id.slice(0, 8)}…
                         </span>
                       )}
