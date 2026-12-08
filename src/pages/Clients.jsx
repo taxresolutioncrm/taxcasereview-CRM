@@ -1819,14 +1819,15 @@ function LinkedAccounts({clientId,tenantId,editable,onNavigate}) {
     }catch(e){if(alive.current)setMessage(e.message)}
     finally{lock.current=false;if(alive.current)setBusy(false)}
   }
-  return <section className="card" style={{marginBottom:12}} aria-label={tr('Linked Accounts','Cuentas vinculadas')}>
-    <div style={{fontSize:12,fontWeight:700,color:'var(--t3)',textTransform:'uppercase',marginBottom:8}}>{tr('Linked Accounts','Cuentas vinculadas')}</div>
+  const fieldStyle={width:'100%',minWidth:0,minHeight:38,boxSizing:'border-box',padding:'9px 11px',border:'1px solid var(--br)',borderRadius:8,background:'var(--s2)',color:'var(--tx)',fontSize:13,fontFamily:'inherit'}
+  return <section className="card" style={{marginBottom:16,padding:16,borderRadius:12}} aria-label={tr('Linked Accounts','Cuentas vinculadas')}>
+    <div style={{fontSize:12,fontWeight:700,color:'var(--t3)',textTransform:'uppercase',marginBottom:10,letterSpacing:'.06em'}}>{tr('Linked Accounts','Cuentas vinculadas')}</div>
     {loading?<div>{tr('Loading…','Cargando…')}</div>:links.length===0?<div style={{fontSize:12,color:'var(--t3)'}}>{tr('No linked accounts.','No hay cuentas vinculadas.')}</div>:links.map(r=><div key={r.client_a+':'+r.client_b+':'+r.relationship} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'8px 0',borderBottom:'1px solid var(--br)'}}><button type="button" className="btn sec" onClick={()=>onNavigate(r.other.id)}>{r.other.name} {r.other.custnum?' · #'+r.other.custnum:''}</button><span style={{fontSize:12,color:'var(--t2)'}}>{r.relationship==='Spouse'?tr('Spouse','Cónyuge'):tr('Business','Empresa')}</span>{editable&&<button type="button" className="btn sec" disabled={busy} onClick={()=>setPendingRemoval(r)}>{tr('Remove','Eliminar')}</button>}</div>)}
     {editable&&pendingRemoval&&<div role="group" aria-label={tr('Confirm relationship removal','Confirmar eliminación de relación')} style={{marginTop:10,padding:10,border:'1px solid var(--br)',borderRadius:8,background:'var(--s2)'}}><div style={{fontSize:12,color:'var(--tx)',marginBottom:8}}>{tr('Remove the relationship with ','¿Eliminar la relación con ')}<strong>{pendingRemoval.other.name}</strong>? {tr('Both client accounts remain intact.','Ambas cuentas permanecerán intactas.')}</div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" className="btn sec" disabled={busy} onClick={()=>setPendingRemoval(null)}>{tr('Cancel','Cancelar')}</button><button type="button" className="btn pri" disabled={busy} onClick={()=>change(pendingRemoval)}>{tr('Remove relationship','Eliminar relación')}</button></div></div>}
-    {editable&&<div style={{display:'grid',gap:8,marginTop:10}}>
-      <input aria-label={tr('Search client accounts','Buscar cuentas')} placeholder={tr('Search name or account number…','Buscar nombre o número de cuenta…')} value={query} disabled={busy} onChange={e=>setQuery(e.target.value)} />
-      <select aria-label={tr('Select account','Seleccionar cuenta')} value={chosen} disabled={busy} onChange={e=>setChosen(e.target.value)}><option value="">{tr('Select existing account','Seleccionar cuenta existente')}</option>{matches.map(c=><option key={c.id} value={c.id}>{c.name}{c.custnum?' · #'+c.custnum:''}</option>)}</select>
-      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><select aria-label={tr('Relationship','Relación')} value={relationship} disabled={busy} onChange={e=>setRelationship(e.target.value)}><option value="Spouse">{tr('Spouse','Cónyuge')}</option><option value="Business">{tr('Business','Empresa')}</option></select><button type="button" className="btn pri" disabled={!chosen||busy} onClick={()=>change(null)}>{tr('Link account','Vincular cuenta')}</button></div>
+    {editable&&<div style={{display:'grid',gap:10,marginTop:14}}>
+      <input style={fieldStyle} aria-label={tr('Search client accounts','Buscar cuentas')} placeholder={tr('Search name or account number…','Buscar nombre o número de cuenta…')} value={query} disabled={busy} onChange={e=>setQuery(e.target.value)} />
+      <select style={fieldStyle} aria-label={tr('Select account','Seleccionar cuenta')} value={chosen} disabled={busy} onChange={e=>setChosen(e.target.value)}><option value="">{tr('Select existing account','Seleccionar cuenta existente')}</option>{matches.map(c=><option key={c.id} value={c.id}>{c.name}{c.custnum?' · #'+c.custnum:''}</option>)}</select>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><select style={{...fieldStyle,width:'auto',flex:'1 1 160px'}} aria-label={tr('Relationship','Relación')} value={relationship} disabled={busy} onChange={e=>setRelationship(e.target.value)}><option value="Spouse">{tr('Spouse','Cónyuge')}</option><option value="Business">{tr('Business','Empresa')}</option></select><button type="button" className="btn pri" style={{minHeight:38,flex:"1 1 120px"}} disabled={!chosen||busy} onClick={()=>change(null)}>{tr('Link account','Vincular cuenta')}</button></div>
     </div>}
     {message&&<div role="status" style={{fontSize:12,marginTop:8,color:'var(--tx)'}}>{message}</div>}
   </section>
@@ -3496,11 +3497,11 @@ export default function Clients() {
               {key:'transactions', icon:'💰', text:'Transactions'},
             ].map(t=>(
               <button key={t.key} type="button" data-client-detail-tab={t.key} role="tab" aria-selected={detailTab===t.key} onClick={()=>setDetailTab(t.key)}
-                style={{display:'inline-flex',alignItems:'center',gap:5,padding:'12px 9px',border:'none',borderBottom:detailTab===t.key?'2px solid var(--blue)':'2px solid transparent',
+                style={{display:'inline-flex',alignItems:'center',gap:5,padding:'12px 11px',border:'none',borderBottom:detailTab===t.key?'2px solid var(--blue)':'2px solid transparent',
                   background:'none',cursor:'pointer',fontWeight:detailTab===t.key?700:500,
                   color:detailTab===t.key?'var(--blue)':'var(--t2)',whiteSpace:'nowrap',transition:'all .15s',flexShrink:0}}>
-                <span style={{fontSize:22,lineHeight:1}}>{t.icon}</span>
-                <span style={{fontSize:11}}>{t.text}</span>
+                <span style={{fontSize:17,lineHeight:1}}>{t.icon}</span>
+                <span style={{fontSize:12}}>{t.text}</span>
               </button>
             ))}
             </div>
