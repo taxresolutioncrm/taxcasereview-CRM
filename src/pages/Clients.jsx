@@ -1,3 +1,4 @@
+import { extractDocumentZip, isDocumentZip } from '../lib/documentZip'
 import { createPortal } from 'react-dom'
 import Fax from './Fax'
 import { validateFile } from '../lib/uploadUtils'
@@ -856,6 +857,10 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
   const [uploadResults,setUploadResults] = useState([])
   const [dropTarget,setDropTarget] = useState('')
   const uploadLock = useRef(false)
+  const zipLock=useRef(false)
+  const [extractingZip,setExtractingZip]=useState(false)
+  const mountedZip=useRef(true)
+  useEffect(()=>{mountedZip.current=true;return()=>{mountedZip.current=false}},[])
   const [batchProgress,setBatchProgress] = useState({ done:0, total:0 })
   const [selectedDoc, setSelectedDoc] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
@@ -1104,11 +1109,11 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
   }
 
   function chooseFiles(fileList) {
-    if (!canUpload || saving || uploadLock.current) return
+    if (!canUpload || saving || uploadLock.current || zipLock.current) return
     const incoming=[...(fileList||[])]
     const valid=[]
     const failures=[]
-    const allowed=/\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png|tif|tiff)$/i
+    const allowed=/\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png|tif|tiff|zip)$/i
     for(const f of incoming){
       if(!allowed.test(f.name||'')){failures.push({key:`${f.name}-${f.size}`,name:f.name,status:'failed',message:'Unsupported file type'});continue}
       if(Number(f.size||0)>100*1024*1024){failures.push({key:`${f.name}-${f.size}`,name:f.name,status:'failed',message:'File exceeds 100 MB'});continue}
@@ -1122,7 +1127,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
   }
 
   function cancelDocumentUpload() {
-    if (saving || uploadLock.current) return
+    if (saving || uploadLock.current || zipLock.current) return
     setUploading(false);setFiles([]);setUploadResults([]);setDropTarget('')
     if(fileRef.current)fileRef.current.value=''
   }
@@ -1221,7 +1226,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         if(internal(e)){e.preventDefault();e.stopPropagation();setDropTarget('');const d=draggedDocument.current;draggedDocument.current=null;if(documentDestination(destination))beginDocumentAction('move',d,destination);return}
         if(!isFileDrag(e))return
         e.preventDefault();e.stopPropagation();setDropTarget('')
-        if(!canUpload||saving||uploadLock.current||!clientId||!tenantId)return
+        if(!canUpload||saving||uploadLock.current||zipLock.current||!clientId||!tenantId)return
         const custom=destination.startsWith('custom:')&&customFolders.some(f=>String(f.id)===destination.slice(7))
         const standard=DOC_FOLDERS.includes(destination)?destination:'IRS Docs'
         setForm(prev=>({...prev,folderId:custom?destination.slice(7):'',docType:standard}))
@@ -1243,7 +1248,41 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     })
   }
 
+  async function prepareZipExtraction(existing=null) {
+    if(!canUpload||!tenantId||!clientId||saving||zipLock.current||uploadLock.current||documentActionLock.current)return
+    if(existing&&(uploading||!existing.storage_path||String(existing.tenant_id)!==String(tenantId)||String(existing.client_id)!==String(clientId)))return
+    const owner=documentScope.current
+    const active=()=>mountedZip.current&&documentScope.current===owner
+    zipLock.current=true;setExtractingZip(true)
+    try{
+      const chosen=existing?[]:[...files]
+      if(existing){
+        const {data:doc,error}=await supabase.from('documents').select('id,tenant_id,client_id,storage_path,file_name,name,file_size').eq('tenant_id',tenantId).eq('client_id',String(clientId)).eq('id',existing.id).maybeSingle()
+        if(error||!doc||!doc.storage_path||!isDocumentZip({name:doc.file_name||doc.name})||Number(doc.file_size)>100*1024*1024)throw Error('ZIP ownership or size could not be verified.')
+        const {data:blob,error:readError}=await supabase.storage.from('documents').download(doc.storage_path)
+        if(readError||!blob)throw Error('Original ZIP could not be read.')
+        chosen.push(new File([blob],doc.file_name||doc.name,{type:'application/zip'}))
+      }
+      const prepared=[]
+      for(const file of chosen){
+        if(!active())return
+        prepared.push(...(isDocumentZip(file)?await extractDocumentZip(file):[file]))
+        if(prepared.length>100||prepared.reduce((sum,f)=>sum+f.size,0)>100*1024*1024)throw Error('Selection exceeds 100 files or 100 MB.')
+      }
+      if(!active())return
+      if(existing){
+        const dest=documentDestination(folder)||{docType:'IRS Docs',client_document_folder_id:null}
+        setForm({docType:dest.docType,folderId:dest.client_document_folder_id||'',notes:''})
+      }
+      setFiles(prepared);setUploadResults([]);setUploading(true)
+      showToast(docTr('ZIP extracted. Review destination before uploading. Original unchanged.','ZIP extraído. Revise el destino antes de subir. Original intacto.'))
+    }catch(e){if(active())showToast('ZIP: '+(e?.message||e))}
+    finally{zipLock.current=false;if(mountedZip.current)setExtractingZip(false)}
+  }
+
   async function upload() {
+    if(zipLock.current)return
+    if(files.some(isDocumentZip)){showToast(docTr('Extract ZIP PDFs before uploading.','Extraiga los PDF antes de subir.'));return}
     if (!canUpload) { showToast('You do not have permission to upload client documents.'); return }
     if (!tenantId || !clientId) { showToast('Could not resolve this client and office.'); return }
     if (!files.length) { showToast('Choose one or more documents first.'); return }
@@ -1560,7 +1599,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         <div style={{fontWeight:700,fontSize:12,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--t3)'}}>
           📁 Documents ({docs.length})
         </div>
-        <button className="btn pri" style={{fontSize:11,padding:'3px 10px'}} disabled={saving||!canUpload} onClick={()=>uploading?cancelDocumentUpload():setUploading(true)}>
+        <button className="btn pri" style={{fontSize:11,padding:'3px 10px'}} disabled={saving||extractingZip||!canUpload} onClick={()=>uploading?cancelDocumentUpload():setUploading(true)}>
           {uploading ? '✕ Cancel' : '+ Add Doc'}
         </button>
       </div>
@@ -1593,15 +1632,16 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
                 </div>
               </div>
               <div style={{border:'2px dashed var(--br)',borderRadius:7,padding:'16px 10px',textAlign:'center',cursor:'pointer',background:files.length?'rgba(34,197,94,.05)':'transparent',marginBottom:8}}
-                onClick={()=>{if(!saving&&!uploadLock.current)fileRef.current?.click()}}
+                onClick={()=>{if(!saving&&!uploadLock.current&&!zipLock.current)fileRef.current?.click()}}
                 onDragOver={e=>{e.preventDefault();e.currentTarget.style.borderColor='var(--blue)'}}
                 onDragLeave={e=>e.currentTarget.style.borderColor='var(--br)'}
                 onDrop={e=>{e.preventDefault();e.stopPropagation();chooseFiles(e.dataTransfer.files);e.currentTarget.style.borderColor='var(--br)'}}>
                 <div style={{fontSize:12,color:'var(--t2)',fontWeight:700}}>📎 Drop multiple files here or click to browse</div>
-                <div style={{fontSize:10,color:'var(--t3)',marginTop:4}}>PDF, Word, Excel, JPG/PNG/TIFF · 100 MB max each</div>
-                <input ref={fileRef} type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.tif,.tiff" style={{display:'none'}} onChange={e=>chooseFiles(e.target.files)}/>
+                <div style={{fontSize:10,color:'var(--t3)',marginTop:4}}>PDF, Word, Excel, JPG/PNG/TIFF, ZIP · 100 MB max each</div>
+                <input ref={fileRef} type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.tif,.tiff,.zip" disabled={extractingZip} style={{display:'none'}} onChange={e=>chooseFiles(e.target.files)}/>
               </div>
 
+              {files.some(isDocumentZip)&&<button type="button" className="btn sec" disabled={saving||extractingZip} onClick={()=>prepareZipExtraction()}>{extractingZip?docTr('Extracting…','Extrayendo…'):docTr('Unzip PDFs','Extraer PDF')}</button>}
               {files.length>0 && (
                 <div style={{border:'1px solid var(--br)',borderRadius:7,overflow:'hidden',marginBottom:8}}>
                   {files.map(f=>{
@@ -1613,8 +1653,8 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
                       <span style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={f.name}>{f.name}</span>
                       <span style={{color:'var(--t3)',flexShrink:0}}>{fmt(f.size)}</span>
                       {result&&<span style={{color:statusColor,fontWeight:700,flexShrink:0}}>{result.message}</span>}
-                      {!saving&&result?.status==='failed'&&<button type="button" className="btn sec" style={{fontSize:9,padding:'2px 5px',color:'var(--blue)'}} onClick={()=>retryFile(f)}>↺ Retry</button>}
-                      {!saving&&<button type="button" className="btn sec" style={{fontSize:9,padding:'2px 5px'}} onClick={()=>setFiles(prev=>prev.filter(x=>x!==f))}>Remove</button>}
+                      {!saving&&!extractingZip&&result?.status==='failed'&&<button type="button" className="btn sec" style={{fontSize:9,padding:'2px 5px',color:'var(--blue)'}} onClick={()=>retryFile(f)}>↺ Retry</button>}
+                      {!saving&&!extractingZip&&<button type="button" className="btn sec" style={{fontSize:9,padding:'2px 5px'}} onClick={()=>setFiles(prev=>prev.filter(x=>x!==f))}>Remove</button>}
                     </div>
                   })}
                 </div>
@@ -1632,10 +1672,10 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
               )}
 
               <div style={{display:'flex',gap:8}}>
-                <button className="btn pri" style={{flex:1,justifyContent:'center',padding:7}} onClick={upload} disabled={saving||!files.length}>
+                <button className="btn pri" style={{flex:1,justifyContent:'center',padding:7}} onClick={upload} disabled={saving||extractingZip||!files.length||files.some(isDocumentZip)}>
                   {saving?`Uploading ${batchProgress.done}/${batchProgress.total}…`:`⬆ Upload ${files.length||''} Document${files.length===1?'':'s'}`}
                 </button>
-                {!saving&&files.length>0&&<button className="btn sec" onClick={()=>{setFiles([]);setUploadResults([]);if(fileRef.current)fileRef.current.value=''}}>Clear</button>}
+                {!saving&&!extractingZip&&files.length>0&&<button className="btn sec" onClick={()=>{setFiles([]);setUploadResults([]);if(fileRef.current)fileRef.current.value=''}}>Clear</button>}
               </div>
             </>
           )}
@@ -1732,6 +1772,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
               <strong title={selectedDoc.file_name||selectedDoc.name} style={{flex:1,minWidth:160,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{selectedDoc.file_name||selectedDoc.name}</strong>
               {(selectedDoc.storage_path || selectedDoc.file_url) && <button className="btn sec" type="button" style={{fontSize:10,padding:'5px 8px'}} onClick={()=>setFaxIntent({documentId:selectedDoc.id,clientId,clientName})}>📠 Fax Document</button>}
               <button className="btn sec" type="button" style={{fontSize:10,padding:"4px 8px"}} onClick={()=>setPreviewExpanded(true)}>Expand Preview ⛶</button>
+              {canUpload&&selectedDoc.storage_path&&isDocumentZip({name:selectedDoc.file_name||selectedDoc.name})&&<button type="button" className="btn sec" disabled={saving||extractingZip||uploading||documentActionBusy} onClick={()=>prepareZipExtraction(selectedDoc)}>{extractingZip?docTr('Extracting…','Extrayendo…'):docTr('Unzip PDFs','Extraer PDF')}</button>}
               {docAiAction(selectedDoc)}
               <button className="btn sec" type="button" onClick={()=>openClientDoc(selectedDoc)}>Open ↗</button>
               {canUpload&&<><button type="button" className="btn sec" disabled={documentActionBusy||saving} onClick={()=>beginDocumentAction('rename',selectedDoc)}>Rename</button><button type="button" className="btn sec" disabled={documentActionBusy||saving} onClick={()=>beginDocumentAction('copy',selectedDoc)}>Copy to Folder</button><button type="button" className="btn sec" disabled={documentActionBusy||saving} onClick={()=>beginDocumentAction('move',selectedDoc)}>Move</button></>}
