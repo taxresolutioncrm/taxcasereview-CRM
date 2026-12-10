@@ -87,6 +87,8 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
 
   const relayRef = useRef(null)
   const endingRef = useRef(false)
+  const intentionalEndRef = useRef(false)
+  const retiredLegsRef = useRef(new Set())
   const activeCallRef = useRef(null) // ref to the live RELAY call object for DTMF
   const liveCallRef = useRef(null)
   // Mic mute for the live call — SDK muteAudio/unmuteAudio when available,
@@ -412,6 +414,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
   const CALL_SESSION_KEY = phoneContext === 'romylabs' ? 'romylabs_active_call_v1' : 'taxres_active_call_v1'
 
   function persistCallSession(payload) {
+    if(phoneContext==='romylabs' && intentionalEndRef.current)return
     try { sessionStorage.setItem(CALL_SESSION_KEY, JSON.stringify(payload)) } catch (_) {}
   }
   function clearPersistedCallSession() {
@@ -549,7 +552,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
   }
 
   function markBrowserLegRecovery(reason) {
-    if (pageUnloadingRef.current || !uiStartedRef.current || !activeConferenceRef.current) return
+    if (pageUnloadingRef.current || !uiStartedRef.current || !activeConferenceRef.current || (phoneContext==='romylabs' && intentionalEndRef.current)) return
     legRecoveryPendingRef.current = true
     liveCallRef.current = null
     activeCallRef.current = null
@@ -561,7 +564,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
       pageUnloadingRef.current ||
       !uiStartedRef.current ||
       !activeConferenceRef.current ||
-      legRecoveryBusyRef.current
+      legRecoveryBusyRef.current || (phoneContext==='romylabs' && intentionalEndRef.current)
     ) return false
 
     legRecoveryBusyRef.current = true
@@ -575,6 +578,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
         return false
       }
 
+      if(phoneContext==='romylabs' && intentionalEndRef.current)return false
       const client = clientOverride || relayRef.current
       if (!client || !callerNumberRef.current) {
         legRecoveryPendingRef.current = true
@@ -585,6 +589,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
         destinationNumber: callerNumberRef.current,
         callerNumber: callerNumberRef.current,
       })
+      if(phoneContext==='romylabs' && intentionalEndRef.current){if(call?.id)retiredLegsRef.current.add(call.id);await call?.hangup?.();return false}
       liveCallRef.current = call
       activeCallRef.current = call
       legRecoveryPendingRef.current = false
@@ -717,6 +722,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
         console.log('[RELAY] notification received:', n.type, n)
         if (n.type !== 'callUpdate') return
         const call = n.call
+        if(phoneContext==='romylabs' && (intentionalEndRef.current || retiredLegsRef.current.has(call?.id))){if(call?.id)retiredLegsRef.current.add(call.id);if(call?.state==='active')Promise.resolve(call.hangup?.()).catch(()=>{});return}
         console.log('[RELAY] callUpdate — direction:', call.direction, '| state:', call.state, '| from:', call.options?.remoteCallerNumber)
         if (call.state === 'active') {
           activeCallRef.current = call  // always update ref so DTMF works
@@ -864,7 +870,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
         row = data
       }
       if (cancelled) return
-      if (!row || row.conference_name !== saved.conferenceName) {
+      if (!row || row.conference_name !== saved.conferenceName || (phoneContext==='romylabs' && (intentionalEndRef.current || (saved.kind==='inbound' && row.status!=='answered')))) {
         clearPersistedCallSession()
         return
       }
@@ -915,7 +921,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
       // Re-create only the browser/agent leg. receive-call recognizes the
       // business-number self-dial and rejoins the still-live conference.
       setTimeout(() => {
-        if (cancelled || !uiStartedRef.current || !relayRef.current || !callerNumberRef.current) return
+        if (cancelled || !uiStartedRef.current || !relayRef.current || !callerNumberRef.current || (phoneContext==='romylabs' && intentionalEndRef.current)) return
         relayRef.current.newCall({
           destinationNumber: callerNumberRef.current,
           callerNumber: callerNumberRef.current,
@@ -1536,6 +1542,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
   async function endCall(opts = {}) {
     if (endingRef.current) return false
     endingRef.current = true
+    if(phoneContext==='romylabs'){intentionalEndRef.current=true;legRecoveryPendingRef.current=false;clearPersistedCallSession();for(const leg of [liveCallRef.current,activeCallRef.current])if(leg?.id)retiredLegsRef.current.add(leg.id)}
     setEnding(true)
     try {
       const ended = await finalizeCallEnd({ alreadyHungUp: false, skipConferenceKill: !!opts.skipConferenceKill })
@@ -1555,6 +1562,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
   async function cancelCall() {
     if (endingRef.current) return false
     endingRef.current = true
+    if(phoneContext==='romylabs'){intentionalEndRef.current=true;legRecoveryPendingRef.current=false;clearPersistedCallSession();for(const leg of [liveCallRef.current,activeCallRef.current])if(leg?.id)retiredLegsRef.current.add(leg.id)}
     setEnding(true)
     try {
       const ended = await finalizeCallEnd({ alreadyHungUp: false })
