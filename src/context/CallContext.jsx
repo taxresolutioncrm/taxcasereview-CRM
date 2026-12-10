@@ -439,6 +439,9 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
   const [ringAudioStatus, setRingAudioStatus] = useState('not tested')
   const [ringVolume, setRingVolumeState] = useState(() => { try { const v=localStorage.getItem('romylabs_ring_volume'); return v===null ? 0.7 : Math.max(0,Math.min(1,Number(v)||0)) } catch { return 0.7 } })
   const ringVolumeRef = useRef(ringVolume)
+  const [ringtone,setRingtoneState]=useState(()=>{try{return localStorage.getItem('romylabs_ringtone')||'classic'}catch{return 'classic'}})
+  const ringtoneRef=useRef(ringtone)
+  function setRingtone(value){if(phoneContext!=='romylabs'||pendingInboundRef.current||uiStartedRef.current)return;const a=ringAudioRef.current;if(a)a.pause();ringAudioRef.current=null;ringtoneRef.current=value;setRingtoneState(value);try{localStorage.setItem('romylabs_ringtone',value)}catch{}setRingAudioStatus('not tested')}
   function setRingVolume(value) {
     const volume=Math.max(0,Math.min(1,Number(value)||0)); ringVolumeRef.current=volume; setRingVolumeState(volume)
     try { localStorage.setItem('romylabs_ring_volume',String(volume)) } catch {}
@@ -447,14 +450,14 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
   function startRomyRing(test=false) {
     if(phoneContext!=='romylabs')return
     if(test && (calling || pendingInboundRef.current))return
-    const a=ringAudioRef.current || (ringAudioRef.current=createRomyRingAudio())
+    const a=ringAudioRef.current || (ringAudioRef.current=createRomyRingAudio(ringtoneRef.current))
     a.loop=!test; a.volume=ringVolumeRef.current; a.muted=false
     if(test)a.currentTime=0
     const attempt=a.play(); Promise.resolve(attempt).then(()=>setRingAudioStatus('playing')).catch(()=>setRingAudioStatus('blocked — click Test ringtone'))
   }
   useEffect(()=>{
     if(phoneContext!=='romylabs')return
-    const unlock=()=>{if(pendingInboundRef.current)startRomyRing(); else if(!ringAudioRef.current){const a=ringAudioRef.current=createRomyRingAudio(); a.volume=0; a.play().then(()=>{if(!pendingInboundRef.current){a.pause();a.currentTime=0}a.volume=ringVolumeRef.current;setRingAudioStatus('ready')}).catch(()=>{ringAudioRef.current=null;setRingAudioStatus('blocked — click Test ringtone')})}}
+    const unlock=()=>{if(pendingInboundRef.current)startRomyRing(); else if(!ringAudioRef.current){const a=ringAudioRef.current=createRomyRingAudio(ringtoneRef.current); a.volume=0; a.play().then(()=>{if(!pendingInboundRef.current){a.pause();a.currentTime=0}a.volume=ringVolumeRef.current;setRingAudioStatus('ready')}).catch(()=>{ringAudioRef.current=null;setRingAudioStatus('blocked — click Test ringtone')})}}
     window.addEventListener('pointerdown',unlock);window.addEventListener('keydown',unlock)
     return ()=>{window.removeEventListener('pointerdown',unlock);window.removeEventListener('keydown',unlock);if(ringAudioRef.current){ringAudioRef.current.pause();ringAudioRef.current=null}}
   },[phoneContext])
@@ -922,6 +925,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
       // business-number self-dial and rejoins the still-live conference.
       setTimeout(() => {
         if (cancelled || !uiStartedRef.current || !relayRef.current || !callerNumberRef.current || (phoneContext==='romylabs' && intentionalEndRef.current)) return
+        if(phoneContext==='romylabs'){recoverBrowserLeg().catch(console.error);return}
         relayRef.current.newCall({
           destinationNumber: callerNumberRef.current,
           callerNumber: callerNumberRef.current,
@@ -972,7 +976,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
         }
       }
 
-      if (pendingInboundRef.current || calling) return
+      if (pendingInboundRef.current || calling || (phoneContext==='romylabs' && endingRef.current)) return
       const { data, error } = await fetchLatestRinging()
       if (cancelled || error || !data) return
 
@@ -1037,11 +1041,12 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
 
   async function answerIncoming() {
     const row = pendingInboundRef.current
-    if (!row) return
+    if (!row || (phoneContext==='romylabs' && (endingRef.current || uiStartedRef.current))) return
     if (phoneContext === 'romylabs' && !/^\+\d{10,15}$/.test(String(callerNumberRef.current || ''))) {
       showCallToast('RomyLabs phone identity is not ready yet — the caller is still ringing.')
       return
     }
+    if(phoneContext==='romylabs')intentionalEndRef.current=false
     if (inboundTimeoutRef.current) { clearTimeout(inboundTimeoutRef.current); inboundTimeoutRef.current = null }
     stopRing()
 
@@ -1283,6 +1288,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
   }
 
   function startCall(lead) {
+    if(phoneContext==='romylabs' && (endingRef.current || uiStartedRef.current))return false
     if (relayStatus !== 'ready') { showCallToast('Calling isn\'t connected yet — wait a moment and try again.'); return false }
     const digits = lead.phone?.replace(/\D/g, '')
     if (!digits) { showCallToast('No phone number to call.'); return false }
@@ -1292,6 +1298,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
       return false
     }
 
+    if(phoneContext==='romylabs')intentionalEndRef.current=false
     uiStartedRef.current = true
     activeInboundCallsidRef.current = null
     activeOutboundCallIdRef.current = null
@@ -1728,7 +1735,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
 
   const value = {
     phoneContext,
-    ringAudioStatus, ringVolume, setRingVolume, testRingtone:()=>startRomyRing(true),
+    ringAudioStatus, ringVolume, setRingVolume, ringtone, setRingtone, testRingtone:()=>startRomyRing(true),
     relayStatus, incomingCall, incomingMatch, calling, ending, active, elapsed,
     outboundCallerId, setOutboundCallerId,
     logForm, setLogForm, logModal, setLogModal, saving, callToast,
