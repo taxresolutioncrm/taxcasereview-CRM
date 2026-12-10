@@ -768,6 +768,7 @@ function AdminDialer() {
   const {
     relayStatus, calling, active, elapsed,
     startCall, endCall, cancelCall, sendDTMF,
+    ringAudioStatus, ringVolume, setRingVolume, testRingtone,
   } = useCall()
   const [tab,setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'sms' ? 'sms' : 'phone')
   useEffect(() => { if (new URLSearchParams(location.search).get('tab') === 'sms') setTab('sms') }, [location.search])
@@ -998,6 +999,11 @@ function AdminDialer() {
               <span style={{fontSize:11,fontWeight:700,color:relayStatus==='ready'?'#34d399':'#fbbf24',padding:'6px 10px',background:relayStatus==='ready'?'rgba(16,185,129,.1)':'rgba(245,158,11,.1)',borderRadius:20}}>
                 {relayStatus==='ready'?'● Line ready':'● '+relayStatus}
               </span>
+            </div>
+            <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+              <button type="button" onClick={testRingtone} disabled={calling} style={S.btn('ghost')}>Test ringtone</button>
+              <label style={{fontSize:12,color:'#cbd5e1'}}>Ringtone volume <input aria-label="Ringtone volume" type="range" min="0" max="1" step="0.05" value={ringVolume} onChange={e=>setRingVolume(e.target.value)}/></label>
+              <span role="status" style={{fontSize:11,color:'#cbd5e1'}}>{ringAudioStatus} · uses browser default audio output</span>
             </div>
             <div style={{padding:'12px 14px',background:'rgba(99,102,241,.07)',border:'1px solid rgba(139,92,246,.18)',borderRadius:10}}>
               <div style={{fontSize:10,fontWeight:800,color:'#94a3b8',textTransform:'uppercase',letterSpacing:'.09em'}}>Outbound caller ID</div>
