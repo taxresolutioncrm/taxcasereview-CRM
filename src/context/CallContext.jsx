@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { Relay } from '@signalwire/js'
 import { supabase } from '../lib/supabase'
 import { useApp } from './AppContext'
-import { playSound, playRing, stopRingAudio, playRingback, stopRingback } from '../lib/notifySound'
+import { playSound, playRing, stopRingAudio, playRingback, stopRingback, createRomyRingAudio } from '../lib/notifySound'
 import { advanceLeadStatus } from '../lib/leadStatus'
 
 // ──────────────────────────────────────────────────────────────────────
@@ -433,6 +433,28 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
   const inboundTimeoutRef = useRef(null)
   const ringIntervalRef = useRef(null)
   const ringAudioRef = useRef(null)
+  const [ringAudioStatus, setRingAudioStatus] = useState('not tested')
+  const [ringVolume, setRingVolumeState] = useState(() => { try { const v=localStorage.getItem('romylabs_ring_volume'); return v===null ? 0.7 : Math.max(0,Math.min(1,Number(v)||0)) } catch { return 0.7 } })
+  const ringVolumeRef = useRef(ringVolume)
+  function setRingVolume(value) {
+    const volume=Math.max(0,Math.min(1,Number(value)||0)); ringVolumeRef.current=volume; setRingVolumeState(volume)
+    try { localStorage.setItem('romylabs_ring_volume',String(volume)) } catch {}
+    if(ringAudioRef.current) ringAudioRef.current.volume=volume
+  }
+  function startRomyRing(test=false) {
+    if(phoneContext!=='romylabs')return
+    if(test && (calling || pendingInboundRef.current))return
+    const a=ringAudioRef.current || (ringAudioRef.current=createRomyRingAudio())
+    a.loop=!test; a.volume=ringVolumeRef.current; a.muted=false
+    if(test)a.currentTime=0
+    const attempt=a.play(); Promise.resolve(attempt).then(()=>setRingAudioStatus('playing')).catch(()=>setRingAudioStatus('blocked — click Test ringtone'))
+  }
+  useEffect(()=>{
+    if(phoneContext!=='romylabs')return
+    const unlock=()=>{if(pendingInboundRef.current)startRomyRing(); else if(!ringAudioRef.current){const a=ringAudioRef.current=createRomyRingAudio(); a.volume=0; a.play().then(()=>{if(!pendingInboundRef.current){a.pause();a.currentTime=0}a.volume=ringVolumeRef.current;setRingAudioStatus('ready')}).catch(()=>{ringAudioRef.current=null;setRingAudioStatus('blocked — click Test ringtone')})}}
+    window.addEventListener('pointerdown',unlock);window.addEventListener('keydown',unlock)
+    return ()=>{window.removeEventListener('pointerdown',unlock);window.removeEventListener('keydown',unlock);if(ringAudioRef.current){ringAudioRef.current.pause();ringAudioRef.current=null}}
+  },[phoneContext])
   // Backup confirmation that an outbound call has actually ended, started
   // explicitly inside startCall() once the conference name is known
   // (rather than a useEffect keyed on `calling` -- that state flips true
@@ -457,7 +479,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
 
   function stopRing() {
     if (ringIntervalRef.current) { clearInterval(ringIntervalRef.current); ringIntervalRef.current = null }
-    stopRingAudio()
+    if(phoneContext==='romylabs'){const a=ringAudioRef.current;if(a){a.pause();a.currentTime=0}}else stopRingAudio()
   }
 
   // Ending a call needs to be CONFIRMED, not fire-and-forget -- a call
@@ -961,7 +983,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
       // the target-only stage still picks the call up when it escalates.
       const TARGET_ONLY_MS = 12000
       const EXT_DEADLINE_MS = 22000
-      const GENERAL_DEADLINE_MS = phoneContext === 'romylabs' ? 26000 : 15000
+      const GENERAL_DEADLINE_MS = 15000
       const extMatch = /^Extension (\d+)\b/.exec(data.department || '')
       const ageMs = Math.max(0, Date.now() - new Date(data.created_at).getTime())
       const myExt = myExtensionRef.current
@@ -973,8 +995,8 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
       lastHandledInboundRef.current = data.callsid
       pendingInboundRef.current = data
       setIncomingCall({ options: { remoteCallerNumber: data.from_number } })
-      playRing()
-      ringIntervalRef.current = setInterval(() => playRing(), 3000)
+      if(phoneContext==='romylabs')startRomyRing()
+      else { playRing(); ringIntervalRef.current = setInterval(() => playRing(), 3000) }
       // Shows immediately as a fallback label ("Tax Professional" /
       // "Front Desk" from the IVR choice) — overwritten the instant a real
       // Client/Lead match comes back, same as before.
@@ -989,6 +1011,8 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
       // same wall-clock deadline regardless of poll skew. The server-side
       // claim in redirect-to-voicemail is the hard guarantee; this just
       // shrinks the race window.
+      // RomyLabs voicemail deadline is owned by the IVR server, starting after menu selection.
+      if(phoneContext==='romylabs')return
       const deadlineMs = extMatch ? EXT_DEADLINE_MS : GENERAL_DEADLINE_MS
       const remainingMs = Math.min(deadlineMs, Math.max(1500, deadlineMs - ageMs))
       inboundTimeoutRef.current = setTimeout(() => {
@@ -1696,6 +1720,7 @@ export function CallProvider({ children, phoneContext = 'taxres' }) {
 
   const value = {
     phoneContext,
+    ringAudioStatus, ringVolume, setRingVolume, testRingtone:()=>startRomyRing(true),
     relayStatus, incomingCall, incomingMatch, calling, ending, active, elapsed,
     outboundCallerId, setOutboundCallerId,
     logForm, setLogForm, logModal, setLogModal, saving, callToast,
