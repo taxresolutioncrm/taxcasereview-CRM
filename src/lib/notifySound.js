@@ -184,3 +184,10 @@ export function stopRingback() {
   ringbackNodes.forEach(n => { try { n.stop?.(); n.disconnect?.() } catch(_){} })
   ringbackNodes = []
 }
+
+// Independent RomyLabs phone alert, not controlled by TaxRes notification mute.
+export function createRomyRingAudio() {
+  const audio = new Audio(RING_WAV)
+  audio.preload = 'auto'
+  return audio
+}
