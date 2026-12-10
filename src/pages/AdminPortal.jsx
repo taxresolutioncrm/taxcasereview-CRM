@@ -768,7 +768,7 @@ function AdminDialer() {
   const {
     relayStatus, calling, active, elapsed,
     startCall, endCall, cancelCall, sendDTMF,
-    ringAudioStatus, ringVolume, setRingVolume, testRingtone,
+    ringAudioStatus, ringVolume, setRingVolume, ringtone, setRingtone, testRingtone,
   } = useCall()
   const [tab,setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'sms' ? 'sms' : 'phone')
   useEffect(() => { if (new URLSearchParams(location.search).get('tab') === 'sms') setTab('sms') }, [location.search])
@@ -1001,6 +1001,7 @@ function AdminDialer() {
               </span>
             </div>
             <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+              <label style={{fontSize:12,color:'#cbd5e1'}}>Ringtone <select aria-label="Ringtone" value={ringtone} disabled={calling} onChange={e=>setRingtone(e.target.value)} style={{background:'#0d0c1a',color:'#fff',padding:6,borderRadius:6}}>{[['classic','Classic Telephone'],['double','Double Ring'],['digital','Digital Office'],['soft','Soft Ring']].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
               <button type="button" onClick={testRingtone} disabled={calling} style={S.btn('ghost')}>Test ringtone</button>
               <label style={{fontSize:12,color:'#cbd5e1'}}>Ringtone volume <input aria-label="Ringtone volume" type="range" min="0" max="1" step="0.05" value={ringVolume} onChange={e=>setRingVolume(e.target.value)}/></label>
               <span role="status" style={{fontSize:11,color:'#cbd5e1'}}>{ringAudioStatus} · uses browser default audio output</span>
