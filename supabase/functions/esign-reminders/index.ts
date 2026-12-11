@@ -112,6 +112,65 @@ async function rotateSigningToken(admin:any,doc:any){
   return token
 }
 
+/**
+ * Multi-recipient envelopes: remind each OUTSTANDING signer individually (their own link, their own cadence).
+ * A signer who already completed is never reminded; sequential envelopes only remind the signer whose turn it is
+ * (later signers are still 'pending' because they have not been sent anything yet).
+ */
+async function remindMultiRecipient(admin:any,doc:any,signers:any[],now:Date){
+  const out={reminders:0,warnings:0,failed:0,skipped:0}
+  const settings=(doc.envelope_settings&&typeof doc.envelope_settings==='object')?doc.envelope_settings:{}
+  const msDay=86400000
+  const expiresAt=doc.expires_at?new Date(doc.expires_at):null
+  const delayDays=Math.max(1,Number(doc.reminder_delay_days||2))
+  const freqDays=Math.max(1,Number(doc.reminder_frequency_days||2))
+  const warningDays=Math.max(1,Number(doc.expiration_warning_days||3))
+  const daysLeft=expiresAt?Math.ceil((expiresAt.getTime()-now.getTime())/msDay):null
+  const warningDue=Boolean(expiresAt&&daysLeft!==null&&daysLeft<=warningDays&&!settings.expiration_warning_sent_at)
+  let warned=false,remindedAny=false
+  for(const r of signers){
+    if(!['sent','viewed'].includes(String(r.status))){out.skipped++;continue}
+    const sentAt=r.sent_at?new Date(r.sent_at):null
+    const last=r.last_reminder_at?new Date(r.last_reminder_at):null
+    const reminderDue=doc.reminder_enabled===true&&sentAt&&(
+      (!last&&now.getTime()>=sentAt.getTime()+delayDays*msDay)||
+      (last&&now.getTime()>=last.getTime()+freqDays*msDay)
+    )
+    if(!reminderDue&&!warningDue){out.skipped++;continue}
+    try{
+      // expires_days=1 never extends the envelope: it only guarantees the link stays valid.
+      const {data:link,error:linkError}=await admin.rpc('admin_romylabs_refresh_recipient_signing_link',{p_document_id:doc.id,p_recipient_id:r.id,p_expires_days:1})
+      if(linkError||!link?.ok)throw new Error(linkError?.message||link?.error||'could not prepare link')
+      const signUrl='https://admin.romylabs.com'+String(link.sign_url)
+      const isWarning=Boolean(warningDue&&!reminderDue)
+      const subject=isWarning?'Expiring soon: '+String(doc.title||'Signature request'):'Reminder: Please sign '+String(doc.title||'your document')
+      const html='<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#172033">'
+        +'<h2>'+esc(doc.firm_name)+' - '+(isWarning?'Signature link expiring soon':'Signature reminder')+'</h2>'
+        +'<p>Hi '+esc(r.name||'there')+',</p>'
+        +'<p>'+(isWarning?('Your signing link expires in '+daysLeft+' day'+(daysLeft===1?'':'s')+'.'):'This document is still waiting for your signature.')+'</p>'
+        +'<div style="background:#f5f7fb;border-radius:10px;padding:14px 16px;margin:18px 0"><strong>'+esc(doc.title)+'</strong></div>'
+        +'<p><a href="'+esc(signUrl)+'" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:700">Review &amp; Sign Document</a></p>'
+        +'<p style="font-size:12px;color:#64748b">For security, this email contains a fresh signing link that is personal to you.</p>'
+        +'<p>Best Regards,<br><strong>'+esc(doc.firm_name)+'</strong><br>RomyLabs</p></div>'
+      const delivered=await sendViaStalwart(admin,doc,String(r.email),subject,html)
+      await admin.rpc('admin_romylabs_esign_recipient_mark_sent',{p_recipient_id:r.id,p_event:'reminder',p_submission_id:delivered.submissionId})
+      if(isWarning)await admin.from('romylabs_esign_events').insert({envelope_id:doc.id,recipient_id:r.id,event_type:'expiration_warning_sent',
+        actor_email:null,actor_name:'System',metadata:{submission_id:delivered.submissionId,from:delivered.from,recipient:r.email},occurred_at:nowIso()})
+      if(isWarning){warned=true;out.warnings++}else{remindedAny=true;out.reminders++}
+    }catch(e){
+      console.error('[esign-reminders] recipient failed',doc?.id,r?.id,e)
+      out.failed++
+    }
+  }
+  if(warned||remindedAny){
+    await admin.from('romylabs_office_signing_documents').update({
+      last_reminder_at:remindedAny?nowIso():doc.last_reminder_at,
+      envelope_settings:warned?{...settings,expiration_warning_sent_at:nowIso()}:settings,updated_at:nowIso()
+    }).eq('id',doc.id)
+  }
+  return out
+}
+
 serve(async(req)=>{
   if(req.method!=='POST')return json({error:'Method not allowed'},405)
   try{
@@ -144,6 +203,14 @@ serve(async(req)=>{
           await sendViaStalwart(admin,doc,String(route.outbound_from),'Expired: '+String(doc.title||'Signature request'),
             '<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#172033"><h2>Signature request expired</h2><p><strong>'+esc(doc.firm_name)+'</strong> - '+esc(doc.title)+'</p><p>'+esc(doc.signer_name||doc.signer_email)+' did not complete the document before the expiration time.</p><p>Envelope ID: '+esc(doc.id)+'</p></div>')
           expired++
+          continue
+        }
+
+        const {data:signerRows}=await admin.from('romylabs_esign_recipients').select('*')
+          .eq('envelope_id',doc.id).eq('role','signer').order('recipient_order',{ascending:true})
+        if(Array.isArray(signerRows)&&signerRows.length>1){
+          const multi=await remindMultiRecipient(admin,doc,signerRows,now)
+          reminders+=multi.reminders;warnings+=multi.warnings;failed+=multi.failed;skipped+=multi.skipped
           continue
         }
 
