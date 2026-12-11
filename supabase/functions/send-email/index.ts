@@ -745,11 +745,33 @@ serve(async (req) => {
       })))
 
       let esignStateSync:any=null
+      let multiRecipientEnvelope=false
       const signMatch=String(html||'').match(/\/office-sign\/([a-f0-9]{64})/i)
       if (signMatch?.[1]) {
         const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(signMatch[1]))
         const tokenHash=Array.from(new Uint8Array(digest)).map((b:number)=>b.toString(16).padStart(2,'0')).join('')
-        const { data: signDoc }=await admin.from('romylabs_office_signing_documents').select('id,status').eq('token_hash',tokenHash).maybeSingle()
+        // Multi-recipient envelopes: each signer has an independent link, so delivery is confirmed for THAT
+        // recipient only (never "all signers sent"). Single-signer envelopes keep the original sync below.
+        const { data: linkRecipient }=await admin.from('romylabs_esign_recipients').select('id,envelope_id,role').eq('token_hash',tokenHash).maybeSingle()
+        let multiSigners=0
+        if (linkRecipient?.id) {
+          const { data: signerRows }=await admin.from('romylabs_esign_recipients').select('id').eq('envelope_id',linkRecipient.envelope_id).eq('role','signer')
+          multiSigners=Array.isArray(signerRows)?signerRows.length:0
+        }
+        if (linkRecipient?.id && multiSigners>1) {
+          multiRecipientEnvelope=true
+          const rawEvent=safe(body.esign_event).toLowerCase()
+          const multiEvent=rawEvent==='reminder'?'reminder':rawEvent==='resent'?'resent':'sent'
+          const syncMulti=()=>admin.rpc('admin_romylabs_esign_recipient_mark_sent',{
+            p_recipient_id:linkRecipient.id,p_event:multiEvent,p_submission_id:String(deliveries[0]?.submissionId||''),
+          })
+          let sync=await syncMulti()
+          if(sync.error||!sync.data?.ok) sync=await syncMulti()
+          esignStateSync=(sync.error||!sync.data?.ok)
+            ? {ok:false,error:safe(sync.error?.message||sync.data?.error||'delivery_state_sync_failed'),envelope_id:linkRecipient.envelope_id,recipient_id:linkRecipient.id}
+            : {ok:true,envelope_id:linkRecipient.envelope_id,recipient_id:linkRecipient.id,event:multiEvent}
+        }
+        const { data: signDoc }=multiSigners>1?{data:null}:await admin.from('romylabs_office_signing_documents').select('id,status').eq('token_hash',tokenHash).maybeSingle()
         if (signDoc) {
           const requestedEvent=safe(body.esign_event).toLowerCase()==='resent'?'resent':'sent'
           const syncOnce=()=>admin.rpc('admin_romylabs_mark_office_signing_sent',{
@@ -796,7 +818,9 @@ serve(async (req) => {
             '<b>Contract sent to customer</b><p>Office: '+esc(registeredOffice.firm_name)+
             '<br>Recipient: '+esc(recipients.join(', '))+
             '<br>Document: '+esc(safe(subject))+
-            '<br>Status: Sent (not yet signed)</p></div>'+String(html||'')
+            '<br>Status: Sent (not yet signed)</p></div>'+
+            // A co-signer's personal link must never be copied to another party's inbox on a multi-recipient envelope.
+            (multiRecipientEnvelope?String(html||'').replace(/\/office-sign\/[a-f0-9]{64}/gi,'/office-sign/[personal-link-withheld]'):String(html||''))
           const ownerResult=await sendViaStalwartJmap({
             host:transport.host,username:transport.username,password:transport.password,
             fromAddress:routedFrom,

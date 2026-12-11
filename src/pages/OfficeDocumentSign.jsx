@@ -57,7 +57,7 @@ export default function OfficeDocumentSign(){
     catch(e){setError(e?.message||'Could not open signing request');setLoading(false);return}
     if(!data?.ok){setError(data?.error||'Could not open signing request');setLoading(false);return}
     setDoc(data.document)
-    setDone(data.document.status==='signed')
+    setDone(data.document.status==='signed'||data.document.recipient?.status==='completed')
     setDeclined(data.document.status==='declined')
     const auto={}
     for(const f of(data.document.fields||[])){
@@ -202,6 +202,7 @@ export default function OfficeDocumentSign(){
 
   async function finish(){
     const fields=doc?.fields||[]
+    if(notMyTurn){setError('It is not your turn to sign yet. You will receive an email when it is your turn.');return}
     if(!consent){setError('You must consent to electronic records and signatures before finishing.');return}
     const sig=String(signature||'').trim()
     if(!sig){setError('Enter your full legal name before signing.');return}
@@ -223,6 +224,9 @@ export default function OfficeDocumentSign(){
   }
 
   const pageFields=useMemo(()=>doc?.fields?.filter(f=>(f.page||1)===page)||[],[doc,page])
+  const otherPageFields=useMemo(()=>doc?.other_fields?.filter(f=>(f.page||1)===page)||[],[doc,page])
+  const waitingNames=(doc?.participants||[]).filter(p=>!p.you&&p.status!=='completed').map(p=>p.name)
+  const notMyTurn=Boolean(doc?.multi&&doc.your_turn===false)
   if(loading)return <Shell><div style={notice}>Loading secure document…</div></Shell>
   if(error&&!doc)return <Shell><div style={{...notice,color:'#b91c1c'}}>{error}</div></Shell>
 
@@ -232,7 +236,9 @@ export default function OfficeDocumentSign(){
       {done?<span style={{padding:'7px 11px',borderRadius:999,background:'#dcfce7',color:'#166534',fontSize:12,fontWeight:900}}>✓ Signed</span>:declined?<span style={{padding:'7px 11px',borderRadius:999,background:'#fee2e2',color:'#991b1b',fontSize:12,fontWeight:900}}>Declined</span>:<span style={{padding:'7px 11px',borderRadius:999,background:'#eef2ff',color:'#4338ca',fontSize:11,fontWeight:900}}>TYPE OR DRAW</span>}
     </div>
 
-    {done&&<div style={{padding:'12px 14px',borderRadius:9,background:'#ecfdf5',border:'1px solid #a7f3d0',color:'#065f46',fontSize:13,fontWeight:700,marginBottom:14}}>Completed. Your signed contract is locked, stored with the office record, and a completion certificate has been generated.</div>}
+    {done&&doc?.multi&&doc.status!=='signed'&&<div style={{padding:'12px 14px',borderRadius:9,background:'#ecfdf5',border:'1px solid #a7f3d0',color:'#065f46',fontSize:13,fontWeight:700,marginBottom:14}}>Your signature is recorded and cannot be changed.{waitingNames.length?` Still waiting on: ${waitingNames.join(', ')}.`:''} You will receive the completed document by email once everyone has signed.</div>}
+    {done&&!(doc?.multi&&doc.status!=='signed')&&<div style={{padding:'12px 14px',borderRadius:9,background:'#ecfdf5',border:'1px solid #a7f3d0',color:'#065f46',fontSize:13,fontWeight:700,marginBottom:14}}>Completed. Your signed contract is locked, stored with the office record, and a completion certificate has been generated.</div>}
+    {!done&&!declined&&doc?.multi&&doc.your_turn===false&&<div style={{padding:'12px 14px',borderRadius:9,background:'#fffbeb',border:'1px solid #fde68a',color:'#92400e',fontSize:13,fontWeight:700,marginBottom:14}}>It is not your turn to sign yet. You can read the document now; you will receive an email with your signing link when it is your turn.</div>}
     {declined&&<div style={{padding:'12px 14px',borderRadius:9,background:'#fef2f2',border:'1px solid #fecaca',color:'#991b1b',fontSize:13,fontWeight:700,marginBottom:14}}>You declined this agreement. The sender can see your decline reason and audit record.</div>}
     {error&&<div style={{padding:'10px 12px',borderRadius:8,background:'#fef2f2',border:'1px solid #fecaca',color:'#b91c1c',fontSize:12,marginBottom:12}}>{error}</div>}
 
@@ -257,12 +263,13 @@ export default function OfficeDocumentSign(){
       <div style={{overflow:'auto',border:'1px solid #cbd5e1',borderRadius:10,background:'#e2e8f0',padding:12,textAlign:'center'}}>
         <div style={{position:'relative',display:'inline-block',background:'#fff',boxShadow:'0 8px 28px rgba(15,23,42,.12)',textAlign:'left'}}>
           <canvas ref={canvasRef} style={{display:'block'}}/>
+          {otherPageFields.map(f=><OtherField key={f.id} f={f}/>)}
           {!done&&!declined&&pageFields.map(f=><Field key={f.id} f={f} value={values[f.id]||''} signature={signature} signerName={doc?.signer_name||''} onChange={v=>setField(f.id,v)} onSign={adoptSignature}/>) }
         </div>
       </div>
     </>}
 
-    {!done&&!declined&&<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,marginTop:16,flexWrap:'wrap'}}><label style={{fontSize:11,color:'#475569',display:'flex',gap:8,alignItems:'flex-start',maxWidth:650}}><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} style={{marginTop:2}}/><span>I agree to use electronic records and signatures and intend the signature I adopt above to be legally binding for this document.</span></label><div style={{display:'flex',gap:8,alignItems:'center'}}><button disabled={working} onClick={decline} style={{...primaryBtn,background:'#fff',color:'#b91c1c',border:'1px solid #fecaca'}}>Decline to Sign</button><button disabled={working||!consent} onClick={finish} style={{...primaryBtn,background:'#059669',opacity:(working||!consent)?0.55:1}}>{working?'Applying Signature…':'Finish & Sign'}</button></div></div>}
+    {!done&&!declined&&<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,marginTop:16,flexWrap:'wrap'}}><label style={{fontSize:11,color:'#475569',display:'flex',gap:8,alignItems:'flex-start',maxWidth:650}}><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} style={{marginTop:2}}/><span>I agree to use electronic records and signatures and intend the signature I adopt above to be legally binding for this document.</span></label><div style={{display:'flex',gap:8,alignItems:'center'}}><button disabled={working} onClick={decline} style={{...primaryBtn,background:'#fff',color:'#b91c1c',border:'1px solid #fecaca'}}>Decline to Sign</button><button disabled={working||!consent||notMyTurn} onClick={finish} style={{...primaryBtn,background:'#059669',opacity:(working||!consent||notMyTurn)?0.55:1}}>{working?'Applying Signature…':'Finish & Sign'}</button></div></div>}
   </Shell>
 }
 
@@ -273,6 +280,13 @@ function Field({f,value,signature,signerName,onChange,onSign}){
   if(f.type==='name')return <input value={value||signerName} onChange={e=>onChange(e.target.value)} style={{...base,padding:'4px 6px',fontSize:11,color:'#1e293b'}}/>
   if(f.type==='initials')return <input value={value} onChange={e=>onChange(e.target.value)} placeholder="Initials" style={{...base,padding:'4px 6px',fontSize:11,color:'#1e293b'}}/>
   return <input value={value} onChange={e=>onChange(e.target.value)} placeholder={f.label||f.type} style={{...base,padding:'4px 6px',fontSize:11,color:'#1e293b'}}/>
+}
+
+// Another recipient's field: visible for context, never editable here (the server also refuses any attempt to fill it).
+function OtherField({f}){
+  const done=Boolean(f.completed)
+  const label=f.type==='signature'?(done&&f.text?f.text:'Awaiting '+(f.recipient_name||'signer')):(done&&f.text?f.text:(f.recipient_name||'Other signer')+' · '+(f.label||f.type))
+  return <div title={(f.recipient_name||'Another signer')+(done?' — signed':' — pending')} style={{position:'absolute',left:`${f.x*100}%`,top:`${f.y*100}%`,width:`${f.w*100}%`,height:`${f.h*100}%`,boxSizing:'border-box',border:`2px ${done?'solid':'dashed'} ${done?'#10b981':'#94a3b8'}`,background:done?'rgba(236,253,245,.9)':'rgba(241,245,249,.78)',borderRadius:4,zIndex:2,minHeight:24,overflow:'hidden',display:'flex',alignItems:'center',padding:'0 6px',fontSize:11,color:done?'#065f46':'#64748b',fontFamily:f.type==='signature'&&done?'Georgia,serif':'inherit',fontStyle:f.type==='signature'?'italic':'normal',pointerEvents:'none',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{label}</div>
 }
 
 function Shell({children}){return <div style={{minHeight:'100vh',background:'#f8fafc',padding:'28px 16px',fontFamily:'Inter,Arial,sans-serif'}}><main style={{maxWidth:980,margin:'0 auto',background:'#fff',border:'1px solid #e2e8f0',borderRadius:14,padding:22,boxShadow:'0 10px 35px rgba(15,23,42,.06)'}}>{children}</main></div>}
