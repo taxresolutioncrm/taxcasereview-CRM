@@ -906,7 +906,17 @@ function AdminDialer() {
       body:{to:'+1'+d,body:smsBody.trim(),phoneContext:'romylabs'}
     })
     setSmsSending(false)
-    if(error||!data?.success){setSmsToast(data?.error||error?.message||'SMS send failed');return}
+    if(error||!data?.success){
+      let detail=data?.error
+      try {
+        if(error?.context instanceof Response){
+          const failure=await error.context.clone().json()
+          detail=failure?.error||detail
+          if(failure?.provider_code)detail=(detail||'SignalWire rejected SMS')+' (code '+failure.provider_code+')'
+        }
+      }catch{/* preserve original error when provider response is not JSON */}
+      setSmsToast(detail||error?.message||'SMS send failed');return
+    }
     setSmsBody('');setSelectedSmsPhone(d);setSmsToast('Sent')
     await loadSms()
     setTimeout(()=>setSmsToast(''),2500)
