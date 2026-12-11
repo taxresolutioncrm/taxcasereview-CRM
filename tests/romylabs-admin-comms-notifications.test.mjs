@@ -12,7 +12,7 @@ transformSync(shell,{loader:'jsx'})
 for(const phrase of [
   '<AdminCommsNotifications />',
   '<CallProvider phoneContext="romylabs">',
-  "new URLSearchParams(location.search).get('tab') === 'sms'",
+  "new URLSearchParams(location.search).get('tab'); if (t === 'sms') setTab('sms')",
 ]) assert.ok(shell.includes(phrase),'Admin shell must mount alerts and resolve SMS deep link: '+phrase)
 for(const phrase of [
   "action:'list',limit:500",
@@ -28,11 +28,17 @@ for(const phrase of [
   "playSound(kind)",
   "Connection issue:",
   "aria-expanded={open}",
-  "Missed 24h:",
+  "Unread missed:",
+  "ack_missed_calls",
+  "c.acknowledged!==true",
+  "ackedLocal",
   "ADMIN_ROUTES.sms",
   "ADMIN_ROUTES.email",
   "document.visibilityState==='hidden'",
 ]) assert.ok(source.includes(phrase),'Missing notification invariant: '+phrase)
+assert.ok(!source.includes('Missed 24h'),'Old 24h missed label must be gone')
+assert.ok(phone.includes("action==='ack_missed_calls'")&&phone.includes('romylabs_missed_call_acks'),'Server-side per-user acknowledgment required')
+assert.ok(shell.includes("t === 'phone') setTab('phone')"),'Phone deep link must switch from SMS tab')
 assert.ok(sms.includes("eq('tenant_id',TENANT)"))
 assert.ok(mailbox.includes('requirePlatformAdmin(req)'))
 assert.ok(phone.includes("if(isAdmin!==true)return json({error:'Forbidden'},403)"))

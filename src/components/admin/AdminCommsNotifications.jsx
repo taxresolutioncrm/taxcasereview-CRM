@@ -26,6 +26,8 @@ export default function AdminCommsNotifications(){
   const seen=useRef({sms:null,email:null,call:null})
   const running=useRef(false)
   const lastIncoming=useRef('')
+  const ackedLocal=useRef(new Set())
+  const unreadMissed=useRef([])
   const alerts=useRef(new Set())
   const mounted=useRef(true)
 
@@ -65,8 +67,12 @@ export default function AdminCommsNotifications(){
         return r.value.data
       })
       const [sms,mail,phone]=values
+      // Unread = missed inbound calls this admin has not acknowledged (stored
+      // server-side per user). ackedLocal covers polls that started before a
+      // just-completed acknowledgment, so a stale response cannot revive them.
+      if(phone)unreadMissed.current=phone.calls.filter(c=>c.direction==='Inbound'&&c.status==='missed'&&c.acknowledged!==true&&!ackedLocal.current.has(String(c.id)))
       setCounts(old=>({
-        call:phone?phone.calls.filter(c=>c.direction==='Inbound'&&c.status==='missed'&&timeOf(c.created_at)>Date.now()-24*3600*1000).length:old.call,
+        call:phone?unreadMissed.current.length:old.call,
         sms:sms?sms.messages.filter(m=>m.direction==='inbound'&&!m.read).length:old.sms,
         email:mail?(mail.mailboxes.find(m=>String(m.role||'').toLowerCase()==='inbox')?.unreadEmails ?? mail.messages.filter(m=>!m.keywords?.['$seen']).length):old.email
       }))
@@ -124,6 +130,26 @@ export default function AdminCommsNotifications(){
   },[incomingCall,emit])
   useEffect(()=>{if(!incomingCall)lastIncoming.current=''},[incomingCall])
 
+  const acknowledgeMissed=useCallback(async()=>{
+    const ids=unreadMissed.current.map(c=>String(c.id))
+    if(!ids.length)return
+    ids.forEach(id=>ackedLocal.current.add(id))
+    unreadMissed.current=[]
+    setCounts(old=>({...old,call:0}))
+    try{
+      const r=await supabase.functions.invoke('romylabs-phone-state',{body:{action:'ack_missed_calls',ids}})
+      if(r.error||!r.data?.ok)throw new Error(r.data?.error||r.error?.message||'Acknowledgment failed')
+    }catch(e){
+      // Not saved: restore these so they are not silently lost from the count.
+      ids.forEach(id=>ackedLocal.current.delete(id))
+      if(mounted.current)setProblems(['Could not save missed-call review; it will be counted until it saves'])
+      void refresh()
+    }
+  },[refresh])
+  const openRoute=useCallback(kind=>{
+    if(kind==='call')void acknowledgeMissed()
+    navigate(ADMIN_ROUTES[kind])
+  },[acknowledgeMissed,navigate])
   const enableDesktop=async()=>{
     if(typeof Notification==='undefined')return setPermission('unsupported')
     try { setPermission(await Notification.requestPermission()) }catch(e){setPermission('denied')}
@@ -132,7 +158,7 @@ export default function AdminCommsNotifications(){
   const chip={border:'1px solid #46516f',padding:'6px 9px',borderRadius:8,background:'#15172a',color:'#e2e8f0',cursor:'pointer',fontSize:12}
   return <div style={{position:'fixed',right:16,bottom:16,zIndex:9400,fontFamily:'Inter,Arial,sans-serif',color:'#e2e8f0'}}>
     {!open&&events.length>0&&events[0].key!==dismissed&&<div role="status" style={{width:'min(90vw,345px)',background:'#17263b',border:'1px solid #6366f1',borderRadius:10,boxShadow:'0 9px 26px #0009',padding:10,marginBottom:8,display:'flex',gap:7,alignItems:'center'}}>
-      <button onClick={()=>{navigate(ADMIN_ROUTES[events[0].kind]);setDismissed(events[0].key)}} style={{flex:1,minWidth:0,textAlign:'left',background:'transparent',border:0,color:'#fff',cursor:'pointer'}}>
+      <button onClick={()=>{openRoute(events[0].kind);setDismissed(events[0].key)}} style={{flex:1,minWidth:0,textAlign:'left',background:'transparent',border:0,color:'#fff',cursor:'pointer'}}>
         <strong style={{fontSize:12,display:'block'}}>{events[0].title}</strong>
         <span style={{display:'block',color:'#cbd5e1',fontSize:12,overflowWrap:'anywhere'}}>{events[0].detail}</span>
       </button>
@@ -144,7 +170,7 @@ export default function AdminCommsNotifications(){
         <button style={chip} onClick={()=>setOpen(false)} aria-label="Close notifications">✕</button>
       </div>
       <div style={{display:'flex',gap:7,flexWrap:'wrap',marginBottom:14}}>
-        <button style={chip} onClick={()=>{navigate(ADMIN_ROUTES.call);setOpen(false)}}>📞 Missed 24h: {counts.call}</button>
+        <button style={chip} onClick={()=>{openRoute('call');setOpen(false)}}>📞 Unread missed: {counts.call}</button>
         <button style={chip} onClick={()=>{navigate(ADMIN_ROUTES.email);setOpen(false)}}>📧 Unread: {counts.email}</button>
         <button style={chip} onClick={()=>{navigate(ADMIN_ROUTES.sms);setOpen(false)}}>💬 Unread: {counts.sms}</button>
       </div>
@@ -154,7 +180,7 @@ export default function AdminCommsNotifications(){
       {problems.length>0&&<div role="status" style={{fontSize:12,color:'#fecaca',padding:'8px 10px',border:'1px solid #963e47',borderRadius:8,marginBottom:9}}>Connection issue: {problems.join(' · ')}. Alerts will retry automatically.</div>}
       <div style={{maxHeight:255,overflowY:'auto',display:'grid',gap:6}}>
         {!events.length&&<p style={{fontSize:12,color:'#94a3b8'}}>New incoming communications will appear here. Existing unread messages are counted above.</p>}
-        {events.map(e=><button key={e.key} onClick={()=>{navigate(ADMIN_ROUTES[e.kind]);setOpen(false)}} style={{textAlign:'left',padding:'9px 10px',background:'#1c263b',border:'1px solid #334155',borderRadius:8,color:'#e2e8f0',cursor:'pointer'}}>
+        {events.map(e=><button key={e.key} onClick={()=>{openRoute(e.kind);setOpen(false)}} style={{textAlign:'left',padding:'9px 10px',background:'#1c263b',border:'1px solid #334155',borderRadius:8,color:'#e2e8f0',cursor:'pointer'}}>
           <strong style={{display:'block',fontSize:12}}>{e.title}</strong>
           <span style={{display:'block',fontSize:12,color:'#cbd5e1',overflowWrap:'anywhere'}}>{e.detail}</span>
         </button>)}

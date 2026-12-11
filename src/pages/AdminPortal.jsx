@@ -771,7 +771,7 @@ function AdminDialer() {
     ringAudioStatus, ringVolume, setRingVolume, ringtone, setRingtone, testRingtone,
   } = useCall()
   const [tab,setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'sms' ? 'sms' : 'phone')
-  useEffect(() => { if (new URLSearchParams(location.search).get('tab') === 'sms') setTab('sms') }, [location.search])
+  useEffect(() => { const t = new URLSearchParams(location.search).get('tab'); if (t === 'sms') setTab('sms'); else if (t === 'phone') setTab('phone') }, [location.search])
   const [number, setNumber] = useState('')
   const [voicemails, setVoicemails] = useState([])
   const [vmLoading, setVmLoading] = useState(true)

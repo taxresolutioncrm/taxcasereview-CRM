@@ -250,9 +250,18 @@ serve(async req=>{
       ])
       const error=incoming.error||outbound.error
       if(error)return json({error:error.message},500)
+      // Per-user acknowledgment of missed inbound calls (history is untouched).
+      const acked=new Set<string>()
+      const missedIds=(incoming.data||[]).filter((r:any)=>r.status==='missed').map((r:any)=>String(r.id))
+      if(missedIds.length){
+        const ackRes=await db.from('romylabs_missed_call_acks').select('call_id').eq('user_id',user.id).in('call_id',missedIds)
+        if(ackRes.error)console.error('[romylabs-phone-state] missed-call ack lookup failed',ackRes.error.message)
+        else for(const a of ackRes.data||[])acked.add(String(a.call_id))
+      }
       const rows=[
         ...(incoming.data||[]).map((r:any)=>({
-          id:`in:${r.id}`,direction:'Inbound',phone:r.from_number||'',name:r.department||'RomyLabs',status:r.status||'unknown',created_at:r.created_at
+          id:`in:${r.id}`,direction:'Inbound',phone:r.from_number||'',name:r.department||'RomyLabs',status:r.status||'unknown',created_at:r.created_at,
+          acknowledged:r.status==='missed'?acked.has(String(r.id)):true
         })),
         ...(outbound.data||[]).map((r:any)=>({
           id:`out:${r.id}`,direction:'Outbound',phone:r.destination_number||'',name:r.display_name||'RomyLabs Call',status:r.status||'unknown',created_at:r.created_at
@@ -261,6 +270,20 @@ serve(async req=>{
       return json({ok:true,calls:rows})
     }
 
+    if(action==='ack_missed_calls'){
+      const requested=Array.isArray(body?.ids)?body.ids.map((v:unknown)=>String(v||'').replace(/^in:/,'').trim()).filter(Boolean).slice(0,200):[]
+      if(!requested.length)return json({ok:true,acknowledged:[]})
+      // Only RomyLabs-tenant missed inbound calls can be acknowledged.
+      const valid=await db.from('incoming_calls').select('id').eq('tenant_id',TENANT).eq('status','missed').in('id',requested)
+      if(valid.error)return json({error:valid.error.message},500)
+      const ids=(valid.data||[]).map((r:any)=>String(r.id))
+      if(ids.length){
+        const up=await db.from('romylabs_missed_call_acks')
+          .upsert(ids.map((call_id:string)=>({user_id:user.id,call_id})),{onConflict:'user_id,call_id',ignoreDuplicates:true})
+        if(up.error)return json({error:up.error.message},500)
+      }
+      return json({ok:true,acknowledged:ids.map((id:string)=>`in:${id}`)})
+    }
     if(action==='claim'){
       const callsid=String(body?.callsid||'')
       const claimedBy=String(body?.claimed_by||user.email).slice(0,120)
