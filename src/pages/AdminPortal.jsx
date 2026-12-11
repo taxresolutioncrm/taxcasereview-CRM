@@ -9365,7 +9365,7 @@ export default function AdminPortal() {
             <Route path="/departments"    element={<AdminRouteErrorBoundary><AdminOfficeDepartments/></AdminRouteErrorBoundary>}/>
             <Route path="/esign"          element={<AdminRouteErrorBoundary><ESignaturesHub/></AdminRouteErrorBoundary>}/>
             <Route path="/offices/:id"    element={<OfficePageRouter/>}/>
-            <Route path="/provision"      element={<div style={{padding:8}}><NewOffice/></div>}/>
+            <Route path="/provision"      element={<div style={{padding:8}}><NewOffice loadCompanyDirectory={loadPlatformOfficeRows}/></div>}/>
             <Route path="/billing"        element={<AdminRouteErrorBoundary><RomyLabsBilling/></AdminRouteErrorBoundary>}/>
             <Route path="/search"         element={<Search/>}/>
             <Route path="/demo"           element={<AdminRouteErrorBoundary><DemoMgmt/></AdminRouteErrorBoundary>}/>
