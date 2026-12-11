@@ -17,6 +17,8 @@ import { useApp } from '../context/AppContext'
 import AIAssistant from '../components/AIAssistant'
 import { CallProvider, useCall } from '../context/CallContext'
 import ActiveCallBar from '../components/calling/ActiveCallBar'
+import RomyLabsCallDetails from '../components/admin/RomyLabsCallDetails'
+import RomyLabsBulkSms from '../components/admin/RomyLabsBulkSms'
 const AdminChatPage = lazy(() => import('./AdminChat'))
 const RomyLabsBilling = lazy(() => import('../components/admin/RomyLabsBilling'))
 const TrafficCoverage = lazy(() => import('../components/admin/TrafficCoverage'))
@@ -771,7 +773,7 @@ function AdminDialer() {
     ringAudioStatus, ringVolume, setRingVolume, ringtone, setRingtone, testRingtone,
   } = useCall()
   const [tab,setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'sms' ? 'sms' : 'phone')
-  useEffect(() => { if (new URLSearchParams(location.search).get('tab') === 'sms') setTab('sms') }, [location.search])
+  useEffect(() => { const t = new URLSearchParams(location.search).get('tab'); if (t === 'sms') setTab('sms'); else if (t === 'phone') setTab('phone') }, [location.search])
   const [number, setNumber] = useState('')
   const [voicemails, setVoicemails] = useState([])
   const [vmLoading, setVmLoading] = useState(true)
@@ -786,6 +788,8 @@ function AdminDialer() {
   const [smsBody,setSmsBody] = useState('')
   const [selectedSmsPhone,setSelectedSmsPhone] = useState('')
   const [smsToast,setSmsToast] = useState('')
+  const [bulkSmsOpen,setBulkSmsOpen] = useState(false)
+  const [smsSyncNote,setSmsSyncNote] = useState('')
   const [ivrSettings,setIvrSettings] = useState(null)
   const [ivrInitial,setIvrInitial] = useState(null)
   const [ivrLoading,setIvrLoading] = useState(false)
@@ -859,18 +863,27 @@ function AdminDialer() {
     setTab('phone')
   }
 
-  const loadSms = useCallback(async () => {
-    setSmsLoading(true)
+  const loadSms = useCallback(async (silent=false) => {
+    if(silent!==true)setSmsLoading(true)
     const {data,error}=await supabase.functions.invoke('romylabs-sms',{body:{action:'list',limit:300}})
     if(!error&&data?.ok)setSmsMessages(data.messages||[])
-    setSmsLoading(false)
+    if(silent!==true)setSmsLoading(false)
   },[])
+
+  async function syncSmsWithProvider(){
+    setSmsSyncNote('Checking SignalWire history…')
+    const {data,error}=await supabase.functions.invoke('romylabs-sms',{body:{action:'reconcile',days:14}})
+    if(error||!data?.ok){setSmsSyncNote(data?.error||error?.message||'Provider history could not be checked');return}
+    setSmsSyncNote(`SignalWire holds ${data.provider_inbound} inbound text${data.provider_inbound===1?'':'s'} from the last ${data.window_days} days: ${data.already_in_crm} already here, ${data.recovered} recovered${data.failed?`, ${data.failed} could not be saved`:''}. Texts that never reached SignalWire cannot be recovered.`)
+    await loadSms(true)
+  }
 
   useEffect(() => {
     loadVoicemails(); loadRecentCalls(); loadRecordings(); loadSms()
     const refreshOnFocus = () => { loadVoicemails(); loadRecentCalls(); loadRecordings(); loadSms() }
+    const smsTimer = setInterval(() => { if (document.visibilityState !== 'hidden') loadSms(true) }, 15000)
     window.addEventListener('focus', refreshOnFocus)
-    return () => window.removeEventListener('focus', refreshOnFocus)
+    return () => { clearInterval(smsTimer); window.removeEventListener('focus', refreshOnFocus) }
   }, [loadVoicemails, loadRecentCalls, loadRecordings, loadSms])
 
   const smsNorm=v=>String(v||'').replace(/\D/g,'').slice(-10)
@@ -902,20 +915,22 @@ function AdminDialer() {
     const d=smsNorm(smsPhone)
     if(d.length!==10||!smsBody.trim()||smsSending)return
     setSmsSending(true);setSmsToast('')
-    const {data,error}=await supabase.functions.invoke('send-sms',{
-      body:{to:'+1'+d,body:smsBody.trim(),phoneContext:'romylabs'}
+    // One idempotency key per click: a double-click or retry of the same click cannot text twice.
+    const key=(globalThis.crypto?.randomUUID?crypto.randomUUID().replace(/-/g,''):(Math.random().toString(36).slice(2)+Date.now().toString(36)).padEnd(16,'0'))
+    const {data,error}=await supabase.functions.invoke('romylabs-sms',{
+      body:{action:'send_batch',idempotency_key:key,body:smsBody.trim(),recipients:[{phone:'+1'+d,name:selectedThread?.name||''}]}
     })
     setSmsSending(false)
-    if(error||!data?.success){
-      let detail=data?.error
+    const result=data?.batch?.recipients?.[0]
+    if(error||!data?.ok||!result||['failed','opted_out'].includes(result.status)){
+      let detail=result?.error||data?.error
       try {
-        if(error?.context instanceof Response){
+        if(!detail&&error?.context instanceof Response){
           const failure=await error.context.clone().json()
           detail=failure?.error||detail
-          if(failure?.provider_code)detail=(detail||'SignalWire rejected SMS')+' (code '+failure.provider_code+')'
         }
       }catch{/* preserve original error when provider response is not JSON */}
-      setSmsToast(detail||error?.message||'SMS send failed');return
+      setSmsToast(detail||error?.message||'SMS send failed');await loadSms(true);return
     }
     setSmsBody('');setSelectedSmsPhone(d);setSmsToast('Sent')
     await loadSms()
@@ -1147,9 +1162,15 @@ function AdminDialer() {
       {tab==='sms' && <div style={{...S.card,overflow:'hidden'}}>
         <div style={{padding:'14px 16px',borderBottom:'1px solid rgba(99,102,241,.12)',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}>
           <div><div style={{fontSize:14,fontWeight:900,color:'#fff'}}>RomyLabs SMS</div><div style={{fontSize:10,color:'#64748b',marginTop:2}}>Send and receive texts on (561) 420-6999</div></div>
-          <button onClick={loadSms} style={{...S.btn('ghost'),padding:'6px 10px',fontSize:11}}>Refresh</button>
+          <div style={{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}}>
+            <button onClick={()=>setBulkSmsOpen(v=>!v)} style={{...S.btn('primary'),padding:'6px 10px',fontSize:11}}>Send to multiple</button>
+            <button onClick={syncSmsWithProvider} style={{...S.btn('ghost'),padding:'6px 10px',fontSize:11}}>Sync with SignalWire</button>
+            <button onClick={()=>loadSms()} style={{...S.btn('ghost'),padding:'6px 10px',fontSize:11}}>Refresh</button>
+          </div>
         </div>
-        <div style={{display:'grid',gridTemplateColumns:'310px minmax(0,1fr)',minHeight:520}}>
+        {smsSyncNote&&<div role="status" style={{padding:'8px 16px',fontSize:11,color:'#94a3b8',borderBottom:'1px solid rgba(99,102,241,.12)'}}>{smsSyncNote}</div>}
+        {bulkSmsOpen&&<RomyLabsBulkSms onClose={()=>setBulkSmsOpen(false)} onSent={()=>loadSms(true)} />}
+        <div className="rl-sms-grid" style={{display:'grid',gridTemplateColumns:'310px minmax(0,1fr)',minHeight:520}}>
           <div style={{borderRight:'1px solid rgba(99,102,241,.12)',background:'rgba(255,255,255,.015)'}}>
             <div style={{padding:10,borderBottom:'1px solid rgba(99,102,241,.08)'}}>
               <button onClick={()=>{setSelectedSmsPhone('');setSmsPhone('');setSmsBody('')}} style={{...S.btn('primary'),width:'100%',fontSize:11}}>+ New Message</button>
@@ -1191,13 +1212,7 @@ function AdminDialer() {
         </div>)}
       </div>}
 
-      {tab==='recordings' && <div style={{...S.card}}>
-        <div style={{padding:'14px 16px',borderBottom:'1px solid rgba(99,102,241,.12)',display:'flex',alignItems:'center',justifyContent:'space-between'}}><div><div style={{fontSize:14,fontWeight:900,color:'#fff'}}>Recordings & AI Summaries</div><div style={{fontSize:10,color:'#64748b'}}>Private RomyLabs call recordings</div></div><button onClick={loadRecordings} style={{...S.btn('ghost'),padding:'6px 10px',fontSize:11}}>Refresh</button></div>
-        {recordingsLoading?<Spinner/>:recordings.length===0?<div style={{padding:30,textAlign:'center',color:'#475569',fontSize:12}}>No RomyLabs recordings yet.</div>:recordings.slice(0,30).map((rec,i)=><div key={rec.id} style={{padding:'13px 16px',borderBottom:i<Math.min(recordings.length,30)-1?'1px solid rgba(99,102,241,.08)':'none'}}>
-          <div style={{display:'flex',gap:12,alignItems:'flex-start'}}><div style={{flex:1}}><div style={{fontSize:12,fontWeight:800,color:'#e2e8f0'}}>{rec.from_number||'RomyLabs call'}{rec.to_number?` → ${rec.to_number}`:''}</div><div style={{fontSize:10,color:'#64748b'}}>{rec.created_at?new Date(rec.created_at).toLocaleString():'—'}{rec.duration_seconds?` · ${rec.duration_seconds}s`:''}</div></div>{rec.ai?.sentiment&&<span style={{fontSize:9,fontWeight:800,padding:'3px 7px',borderRadius:999,background:'rgba(99,102,241,.12)',color:'#a5b4fc'}}>{rec.ai.sentiment}</span>}<button onClick={()=>deleteRecording(rec.id)} style={{...S.btn('danger'),fontSize:9,padding:'4px 8px'}}>Delete</button></div>
-          {rec.recording_url?<audio controls preload="metadata" src={rec.recording_url} style={{width:'100%',height:30,marginTop:9}}/>:<div style={{marginTop:9,fontSize:10,color:'#f59e0b'}}>Recording audio unavailable — refresh to retry secure retrieval.</div>}{rec.ai?.summary&&<div style={{marginTop:8,fontSize:11,color:'#94a3b8',lineHeight:1.55}}><strong style={{color:'#cbd5e1'}}>Summary:</strong> {rec.ai.summary}</div>}{rec.ai?.next_steps&&<div style={{marginTop:5,fontSize:11,color:'#64748b'}}><strong style={{color:'#94a3b8'}}>Next:</strong> {rec.ai.next_steps}</div>}{rec.ai?.transcript&&<details style={{marginTop:8}}><summary style={{cursor:'pointer',fontSize:10,fontWeight:800,color:'#6366f1'}}>View transcript</summary><div style={{marginTop:6,padding:'8px 10px',borderRadius:7,background:'rgba(255,255,255,.025)',fontSize:10,color:'#64748b',lineHeight:1.55,whiteSpace:'pre-wrap'}}>{rec.ai.transcript}</div></details>}
-        </div>)}
-      </div>}
+      {tab==='recordings' && <RomyLabsCallDetails />}
 
       <div style={{marginTop:16,fontSize:10,color:'#475569',lineHeight:1.6}}>RomyLabs main line: (561) 420-6999 · Business hours Monday–Friday, 9:00 AM–6:00 PM Eastern.</div>
     </div>
@@ -9280,6 +9295,7 @@ export default function AdminPortal() {
           .rl-admin-mobile-menu-btn{width:42px!important;height:42px!important;border-radius:12px!important;font-size:20px!important}
           .rl-admin-mobile-drawer{width:min(88vw,310px)!important;border-radius:0 18px 18px 0;overflow:hidden;background:#0f0e1a}
           .rl-admin-main{background:linear-gradient(180deg,#0d0c1a 0%,#0b0a16 100%);padding-bottom:max(20px,env(safe-area-inset-bottom))}
+          .rl-sms-grid{grid-template-columns:minmax(0,1fr)!important}
           .rl-admin-main > div{max-width:100%!important;box-sizing:border-box}
           .rl-admin-main [style*="padding: 32px 36px"],
           .rl-admin-main [style*="padding: 28px 36px"],

@@ -77,6 +77,7 @@ serve(async req=>{
 
     const responseHeaders=new Headers(CORS)
     responseHeaders.set('Content-Type',audio.headers.get('content-type')||'audio/mpeg')
+    if(url.searchParams.get('download'))responseHeaders.set('Content-Disposition','attachment; filename="romylabs-call-recording.mp3"')
     responseHeaders.set('Cache-Control','private, no-store')
     responseHeaders.set('Accept-Ranges',audio.headers.get('accept-ranges')||'bytes')
     for(const h of ['content-length','content-range','etag','last-modified']){
@@ -227,6 +228,9 @@ serve(async req=>{
 
       const aiDelete=await db.from('call_ai_summaries').delete().eq('tenant_id',TENANT).eq('call_sid',rec.call_sid)
       if(aiDelete.error)return json({error:aiDelete.error.message},500)
+      // Transcript, summary, action items and the draft email are call content: delete them with the recording.
+      const procDelete=await db.from('romylabs_call_processing').delete().eq('tenant_id',TENANT).eq('call_sid',rec.call_sid)
+      if(procDelete.error)return json({error:procDelete.error.message},500)
       const recordingDelete=await db.from('call_recordings').delete().eq('tenant_id',TENANT).eq('id',id)
       if(recordingDelete.error)return json({error:recordingDelete.error.message},500)
       return json({ok:true,id})
@@ -250,15 +254,169 @@ serve(async req=>{
       ])
       const error=incoming.error||outbound.error
       if(error)return json({error:error.message},500)
+      // Per-user acknowledgment of missed inbound calls (history is untouched).
+      const acked=new Set<string>()
+      const missedIds=(incoming.data||[]).filter((r:any)=>r.status==='missed').map((r:any)=>String(r.id))
+      if(missedIds.length){
+        const ackRes=await db.from('romylabs_missed_call_acks').select('call_id').eq('user_id',user.id).in('call_id',missedIds)
+        if(ackRes.error)console.error('[romylabs-phone-state] missed-call ack lookup failed',ackRes.error.message)
+        else for(const a of ackRes.data||[])acked.add(String(a.call_id))
+      }
       const rows=[
         ...(incoming.data||[]).map((r:any)=>({
-          id:`in:${r.id}`,direction:'Inbound',phone:r.from_number||'',name:r.department||'RomyLabs',status:r.status||'unknown',created_at:r.created_at
+          id:`in:${r.id}`,direction:'Inbound',phone:r.from_number||'',name:r.department||'RomyLabs',status:r.status||'unknown',created_at:r.created_at,
+          acknowledged:r.status==='missed'?acked.has(String(r.id)):true
         })),
         ...(outbound.data||[]).map((r:any)=>({
           id:`out:${r.id}`,direction:'Outbound',phone:r.destination_number||'',name:r.display_name||'RomyLabs Call',status:r.status||'unknown',created_at:r.created_at
         })),
       ].sort((a:any,b:any)=>new Date(b.created_at||0).getTime()-new Date(a.created_at||0).getTime()).slice(0,75)
       return json({ok:true,calls:rows})
+    }
+
+    if(action==='ack_missed_calls'){
+      const requested=Array.isArray(body?.ids)?body.ids.map((v:unknown)=>String(v||'').replace(/^in:/,'').trim()).filter(Boolean).slice(0,200):[]
+      if(!requested.length)return json({ok:true,acknowledged:[]})
+      // Only RomyLabs-tenant missed inbound calls can be acknowledged.
+      const valid=await db.from('incoming_calls').select('id').eq('tenant_id',TENANT).eq('status','missed').in('id',requested)
+      if(valid.error)return json({error:valid.error.message},500)
+      const ids=(valid.data||[]).map((r:any)=>String(r.id))
+      if(ids.length){
+        const up=await db.from('romylabs_missed_call_acks')
+          .upsert(ids.map((call_id:string)=>({user_id:user.id,call_id})),{onConflict:'user_id,call_id',ignoreDuplicates:true})
+        if(up.error)return json({error:up.error.message},500)
+      }
+      return json({ok:true,acknowledged:ids.map((id:string)=>`in:${id}`)})
+    }
+
+    // ── Completed-call detail experience (RomyLabs only; platform-admin gated above) ──
+    const CALL_SID_RE=/^[A-Za-z0-9_-]{6,120}$/
+    const QUALIFYING_IN=['answered','completed']
+    const QUALIFYING_OUT=['connected','completed']
+    const displayStatus=(c:any,rec:any,proc:any)=>{
+      if(proc)return proc.status
+      if(rec)return 'recording_available'
+      const ok=c.direction==='Inbound'?QUALIFYING_IN.includes(c.status):QUALIFYING_OUT.includes(c.status)
+      if(!ok)return 'not_applicable'
+      return Date.now()-new Date(c.created_at).getTime()<25*60*1000?'recording_pending':'failed'
+    }
+
+    if(action==='call_list'){
+      const [incoming,outbound]=await Promise.all([
+        db.from('incoming_calls').select('id,callsid,from_number,department,status,created_at').eq('tenant_id',TENANT).order('created_at',{ascending:false}).limit(60),
+        db.from('outbound_calls').select('id,destination_number,display_name,status,created_at,provider_call_sid').eq('tenant_id',TENANT).order('created_at',{ascending:false}).limit(60),
+      ])
+      if(incoming.error||outbound.error)return json({error:(incoming.error||outbound.error)!.message},500)
+      const calls=[
+        ...(incoming.data||[]).map((r:any)=>({key:`in:${r.id}`,call_sid:r.callsid||null,direction:'Inbound',phone:r.from_number||'',name:r.department||'RomyLabs',status:r.status||'unknown',created_at:r.created_at})),
+        ...(outbound.data||[]).map((r:any)=>({key:`out:${r.id}`,call_sid:r.provider_call_sid||null,direction:'Outbound',phone:r.destination_number||'',name:r.display_name||'RomyLabs Call',status:r.status||'unknown',created_at:r.created_at})),
+      ].sort((a:any,b:any)=>new Date(b.created_at||0).getTime()-new Date(a.created_at||0).getTime()).slice(0,80)
+      const sids=calls.map((c:any)=>c.call_sid).filter(Boolean)
+      const [recs,procs]=sids.length?await Promise.all([
+        db.from('call_recordings').select('call_sid,duration_seconds,stored_privately,last_error').eq('tenant_id',TENANT).in('call_sid',sids),
+        db.from('romylabs_call_processing').select('call_sid,status,attempts,max_attempts,next_attempt_at,last_error,sentiment,match_name,match_type,match_source,summary').eq('tenant_id',TENANT).in('call_sid',sids),
+      ]):[{data:[],error:null},{data:[],error:null}]
+      if(recs.error||procs.error)return json({error:(recs.error||procs.error)!.message},500)
+      const recBy=new Map((recs.data||[]).map((r:any)=>[r.call_sid,r])),procBy=new Map((procs.data||[]).map((r:any)=>[r.call_sid,r]))
+      return json({ok:true,calls:calls.map((c:any)=>{
+        const rec:any=c.call_sid?recBy.get(c.call_sid):null,proc:any=c.call_sid?procBy.get(c.call_sid):null
+        return {...c,duration_seconds:rec?.duration_seconds??null,has_recording:!!rec,
+          processing_status:displayStatus(c,rec,proc),processing_error:proc?.last_error||rec?.last_error||null,
+          next_attempt_at:proc?.next_attempt_at||null,attempts:proc?.attempts??0,max_attempts:proc?.max_attempts??4,
+          overview:proc?.summary?.overview||null,sentiment:proc?.sentiment||null,
+          match_name:proc?.match_name||null,match_type:proc?.match_type||null,match_source:proc?.match_source||null}
+      })})
+    }
+
+    if(action==='call_detail'){
+      const sid=String(body?.call_sid||'')
+      if(!CALL_SID_RE.test(sid))return json({error:'Invalid call'},400)
+      const [rec,proc,inc,out]=await Promise.all([
+        db.from('call_recordings').select('id,call_sid,from_number,to_number,recording_url,duration_seconds,stored_privately,storage_path,last_error,created_at').eq('tenant_id',TENANT).eq('call_sid',sid).limit(1).maybeSingle(),
+        db.from('romylabs_call_processing').select('*').eq('tenant_id',TENANT).eq('call_sid',sid).limit(1).maybeSingle(),
+        db.from('incoming_calls').select('id,callsid,from_number,department,status,created_at').eq('tenant_id',TENANT).eq('callsid',sid).limit(1).maybeSingle(),
+        db.from('outbound_calls').select('id,destination_number,display_name,status,created_at').eq('tenant_id',TENANT).eq('provider_call_sid',sid).limit(1).maybeSingle(),
+      ])
+      const error=rec.error||proc.error||inc.error||out.error
+      if(error)return json({error:error.message},500)
+      if(!rec.data&&!proc.data&&!inc.data&&!out.data)return json({error:'Call not found'},404)
+      let playback_url='',download_url=''
+      if(rec.data){
+        playback_url=await signedRecordingUrl(rec.data)
+        const raw=String(rec.data.recording_url||'')
+        if(raw.startsWith('storage://voicemails/')){
+          const {data:dl}=await db.storage.from('voicemails').createSignedUrl(raw.slice('storage://voicemails/'.length),15*60,{download:`romylabs-call-${sid.slice(0,24)}.mp3`})
+          download_url=dl?.signedUrl||''
+        }else if(playback_url)download_url=playback_url+'&download=1'
+      }
+      const c:any=inc.data?{direction:'Inbound',phone:inc.data.from_number,name:inc.data.department,status:inc.data.status,created_at:inc.data.created_at}
+        :out.data?{direction:'Outbound',phone:out.data.destination_number,name:out.data.display_name,status:out.data.status,created_at:out.data.created_at}
+        :{direction:proc.data?.direction==='outbound'?'Outbound':'Inbound',phone:proc.data?.external_number||'',name:'RomyLabs',status:'unknown',created_at:rec.data?.created_at||proc.data?.created_at}
+      const p:any=proc.data
+      let assocEmail=''
+      if(p?.match_id){const pr=await db.from('prospects').select('contact_email').eq('id',p.match_id).maybeSingle();assocEmail=pr.data?.contact_email||''}
+      return json({ok:true,call:{call_sid:sid,...c,
+        duration_seconds:rec.data?.duration_seconds??null,
+        recording:rec.data?{id:rec.data.id,available:!!playback_url,playback_url,download_url,stored_privately:rec.data.stored_privately!==false,error:rec.data.last_error||null}:null,
+        processing_status:displayStatus({...c},rec.data,p),processing_error:p?.last_error||rec.data?.last_error||null,
+        attempts:p?.attempts??0,max_attempts:p?.max_attempts??4,next_attempt_at:p?.next_attempt_at||null,
+        language:p?.language||null,transcript:p?.transcript||null,segments:Array.isArray(p?.segments)?p.segments:[],speakers_supported:p?.speakers_supported===true,
+        summary:p?.summary||null,key_points:p?.key_points||[],action_items:p?.action_items||[],follow_up_email:p?.follow_up_email||null,sentiment:p?.sentiment||null,
+        association:p?.match_id?{type:p.match_type,id:p.match_id,name:p.match_name,source:p.match_source,email:assocEmail}:null,
+        candidates:Array.isArray(p?.match_candidates)?p.match_candidates:[]}})
+    }
+
+    if(action==='process_retry'){
+      const sid=String(body?.call_sid||'')
+      if(!CALL_SID_RE.test(sid))return json({error:'Invalid call'},400)
+      const r=await fetch(`${URL}/functions/v1/romylabs-call-process`,{method:'POST',headers:{'Content-Type':'application/json','x-internal-call-secret':SERVICE},body:JSON.stringify({action:'retry',call_sid:sid,force:body?.force===true})})
+      const out=await r.json().catch(()=>({}))
+      return r.ok?json({ok:true}):json({error:out?.error||'Retry could not be queued'},r.status===404||r.status===409?r.status:502)
+    }
+
+    if(action==='prospect_search'){
+      const q=String(body?.q||'').trim().slice(0,60)
+      if(q.length<2)return json({ok:true,results:[]})
+      const digits=q.replace(/\D/g,'')
+      const {data,error}=await db.from('prospects').select('id,firm_name,contact_name,contact_phone').not('contact_phone','is',null).limit(500)
+      if(error)return json({error:error.message},500)
+      const lower=q.toLowerCase()
+      const hits=(data||[]).filter((r:any)=>String(r.firm_name||'').toLowerCase().includes(lower)||String(r.contact_name||'').toLowerCase().includes(lower)||(digits.length>=4&&String(r.contact_phone||'').replace(/\D/g,'').includes(digits))).slice(0,15)
+      return json({ok:true,results:hits.map((r:any)=>({id:String(r.id),name:r.firm_name||r.contact_name||'Unnamed',contact:r.contact_name||'',phone:r.contact_phone||''}))})
+    }
+
+    if(action==='associate_call'){
+      const sid=String(body?.call_sid||''),pid=body?.prospect_id===null?null:String(body?.prospect_id||'')
+      if(!CALL_SID_RE.test(sid))return json({error:'Invalid call'},400)
+      const {data:row}=await db.from('romylabs_call_processing').select('call_sid').eq('tenant_id',TENANT).eq('call_sid',sid).maybeSingle()
+      if(!row)return json({error:'This call has no processing record yet'},404)
+      if(pid===null){
+        const {error}=await db.from('romylabs_call_processing').update({match_type:null,match_id:null,match_name:null,match_source:'manual',match_candidates:null,updated_at:new Date().toISOString()}).eq('tenant_id',TENANT).eq('call_sid',sid)
+        return error?json({error:error.message},500):json({ok:true})
+      }
+      const {data:p,error:pe}=await db.from('prospects').select('id,firm_name,contact_name').eq('id',pid).maybeSingle()
+      if(pe)return json({error:pe.message},500)
+      if(!p)return json({error:'Customer or lead not found'},404)
+      const {error}=await db.from('romylabs_call_processing').update({match_type:'prospect',match_id:String(p.id),match_name:p.firm_name||p.contact_name||null,match_source:'manual',match_candidates:null,updated_at:new Date().toISOString()}).eq('tenant_id',TENANT).eq('call_sid',sid)
+      return error?json({error:error.message},500):json({ok:true})
+    }
+
+    if(action==='action_item_to_prospect'){
+      const sid=String(body?.call_sid||''),idx=Number(body?.index)
+      if(!CALL_SID_RE.test(sid)||!Number.isInteger(idx)||idx<0)return json({error:'Invalid request'},400)
+      const {data:row}=await db.from('romylabs_call_processing').select('action_items,match_id,match_name').eq('tenant_id',TENANT).eq('call_sid',sid).maybeSingle()
+      const items:any[]=Array.isArray(row?.action_items)?row!.action_items:[]
+      const item=items[idx]
+      if(!item)return json({error:'Action item not found'},404)
+      if(!row?.match_id)return json({error:'Associate this call with a customer or lead first'},409)
+      if(item.logged_at)return json({ok:true,already_logged:true})
+      const parts=[`Action item from call: ${item.task}`,`Owner: ${item.owner||'Unspecified'}`]
+      if(item.deadline)parts.push(`Deadline stated: ${item.deadline}`)
+      const ins=await db.from('prospect_activities').insert({prospect_id:row.match_id,activity_type:'note',body:parts.join(' · '),actor:user.email})
+      if(ins.error)return json({error:ins.error.message},500)
+      items[idx]={...item,logged_at:new Date().toISOString()}
+      const upd=await db.from('romylabs_call_processing').update({action_items:items,updated_at:new Date().toISOString()}).eq('tenant_id',TENANT).eq('call_sid',sid)
+      return upd.error?json({error:upd.error.message},500):json({ok:true})
     }
 
     if(action==='claim'){
@@ -393,18 +551,39 @@ serve(async req=>{
       if(row.provider_call_sid&&row.provider_call_sid!==callId)return json({error:'Different provider call already registered'},409)
       const creds=await romylabsSignalWireCredentials()
       if(!creds?.sw_space_url||!creds.sw_project_id||!creds.sw_api_token)return json({error:'Recording credentials unavailable'},503)
-      const provider=await fetch('https://'+String(creds.sw_space_url).replace(/^https?:\/\//,'').replace(/\/$/,'')+'/api/calling/calls',{
-        method:'POST',headers:{Authorization:'Basic '+btoa(creds.sw_project_id+':'+creds.sw_api_token),'Content-Type':'application/json'},
-        body:JSON.stringify({command:'calling.record',id:callId,params:{
-          control_id:'romylabs-direct-'+id.slice(0,8),
-          record:{audio:{direction:'both',format:'mp3',stereo:true,max_length:0,initial_timeout:0,end_silence_timeout:0,terminators:''}}
-        }})
-      })
+      const cbSecret=Deno.env.get('RECORDING_CALLBACK_SECRET')||SERVICE
+      const cbKey=await crypto.subtle.importKey('raw',new TextEncoder().encode(cbSecret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+      const cbRaw=await crypto.subtle.sign('HMAC',cbKey,new TextEncoder().encode(`${TENANT}|${callId}|${id}`))
+      const cbSig=Array.from(new Uint8Array(cbRaw)).map(b=>b.toString(16).padStart(2,'0')).join('')
+      const statusUrl=`${URL}/functions/v1/call-recorded?tenant=${TENANT}&callsid=${encodeURIComponent(callId)}&out=${encodeURIComponent(id)}&sig=${cbSig}`
+      const recordParams=(withCallback:boolean)=>({command:'calling.record',id:callId,params:{
+        control_id:'romylabs-direct-'+id.slice(0,8),
+        ...(withCallback?{status_url:statusUrl}:{}),
+        record:{audio:{direction:'both',format:'mp3',stereo:true,max_length:0,initial_timeout:0,end_silence_timeout:0,terminators:''}}
+      }})
+      const providerUrl='https://'+String(creds.sw_space_url).replace(/^https?:\/\//,'').replace(/\/$/,'')+'/api/calling/calls'
+      const providerHeaders={Authorization:'Basic '+btoa(creds.sw_project_id+':'+creds.sw_api_token),'Content-Type':'application/json'}
+      // All-party-consent states (including Florida): the other party must be told before recording.
+      // Recording never starts unless the notice command was accepted by the provider.
+      const notice=await fetch(providerUrl,{method:'POST',headers:providerHeaders,body:JSON.stringify({command:'calling.play',id:callId,params:{
+        control_id:'romylabs-notice-'+id.slice(0,8),
+        play:[{type:'tts',params:{text:'This call may be recorded for quality and training purposes.',language:'en-US'}}]
+      }})})
+      if(!notice.ok){console.error('[direct-outbound] recording notice rejected',notice.status);return json({error:'Recording notice could not be played; recording was not started',status:notice.status},502)}
+      let callbackRegistered=true
+      let provider=await fetch(providerUrl,{method:'POST',headers:providerHeaders,body:JSON.stringify(recordParams(true))})
+      if(!provider.ok&&provider.status>=400&&provider.status<500&&provider.status!==401&&provider.status!==403){
+        // The provider may not accept status_url on this command. Recording must still start;
+        // the sweep in romylabs-call-process then recovers the media from provider history.
+        console.error('[direct-outbound] recording with status_url rejected',provider.status,'- retrying without callback')
+        callbackRegistered=false
+        provider=await fetch(providerUrl,{method:'POST',headers:providerHeaders,body:JSON.stringify(recordParams(false))})
+      }
       if(!provider.ok){console.error('[direct-outbound] recording rejected',provider.status);return json({error:'Provider recording request failed',status:provider.status},502)}
       const {error:updErr}=await db.from('outbound_calls').update({provider_call_sid:callId})
         .eq('id',id).eq('tenant_id',TENANT).neq('status','completed')
       if(updErr)return json({error:'Recording started but audit update failed'},500)
-      return json({ok:true,recording_requested:true})
+      return json({ok:true,recording_requested:true,notice_played:true,callback_registered:callbackRegistered})
     }
 
     if(action==='direct_outbound_state'){
@@ -424,13 +603,44 @@ serve(async req=>{
       return error?json({error:error.message},500):json({ok:true,row:data||null})
     }
 
+    // Recovery after a browser refresh must follow the provider's real call state, not a stale
+    // database status. live=true/false when SignalWire answers; null when it cannot be asked.
+    const providerLive=async(kind:'call'|'conference',key:string):Promise<boolean|null>=>{
+      try{
+        const creds=await romylabsSignalWireCredentials()
+        if(!creds?.sw_space_url||!creds.sw_project_id||!creds.sw_api_token)return null
+        const host=String(creds.sw_space_url).replace(/^https?:\/\//,'').replace(/\/$/,'')
+        if(!/^[a-z0-9.-]+\.signalwire\.com$/i.test(host))return null
+        const base=`https://${host}/api/laml/2010-04-01/Accounts/${creds.sw_project_id}`
+        const headers={Authorization:'Basic '+btoa(`${creds.sw_project_id}:${creds.sw_api_token}`)}
+        if(kind==='call'){
+          const r=await fetch(`${base}/Calls/${encodeURIComponent(key)}.json`,{headers})
+          if(r.status===404)return false
+          if(!r.ok)return null
+          const st=String((await r.json())?.status||'').toLowerCase()
+          return ['queued','ringing','in-progress'].includes(st)
+        }
+        const r=await fetch(`${base}/Conferences.json?FriendlyName=${encodeURIComponent(key)}&Status=in-progress`,{headers})
+        if(!r.ok)return null
+        return ((await r.json())?.conferences||[]).length>0
+      }catch(e){console.error('[romylabs-phone-state] provider liveness check failed',e);return null}
+    }
+
     if(action==='restore_inbound'){
       const callsid=String(body?.callsid||'')
       if(!callsid)return json({error:'callsid required'},400)
       const {data,error}=await db.from('incoming_calls')
         .select('conference_name,callsid,status').eq('tenant_id',TENANT).eq('callsid',callsid)
         .in('status',['ringing','answered']).limit(1).maybeSingle()
-      return error?json({error:error.message},500):json({ok:true,row:data||null})
+      if(error)return json({error:error.message},500)
+      if(!data)return json({ok:true,row:null})
+      const live=await providerLive('call',callsid)
+      if(live===false){
+        // The provider says this call is over: close the stale row so it can never be restored again.
+        await db.from('incoming_calls').update({status:data.status==='answered'?'completed':'missed'}).eq('tenant_id',TENANT).eq('callsid',callsid).eq('status',data.status)
+        return json({ok:true,row:null,reason:'provider_call_not_active'})
+      }
+      return json({ok:true,row:data,provider_verified:live===true})
     }
 
     if(action==='restore_outbound'){
@@ -439,7 +649,18 @@ serve(async req=>{
       const {data,error}=await db.from('outbound_calls')
         .select('id,conference_name,status,provider_call_sid').eq('tenant_id',TENANT).eq('conference_name',conferenceName)
         .in('status',['pending','ringing','answered','connected']).limit(1).maybeSingle()
-      return error?json({error:error.message},500):json({ok:true,row:data||null})
+      if(error)return json({error:error.message},500)
+      if(!data)return json({ok:true,row:null})
+      // A call that was never connected may legitimately have no conference yet; only verify connected calls.
+      if(['answered','connected'].includes(String(data.status))){
+        const live=await providerLive('conference',conferenceName)
+        if(live===false){
+          await db.from('outbound_calls').update({status:'completed'}).eq('tenant_id',TENANT).eq('id',data.id).neq('status','completed')
+          return json({ok:true,row:null,reason:'provider_conference_not_active'})
+        }
+        return json({ok:true,row:data,provider_verified:live===true})
+      }
+      return json({ok:true,row:data})
     }
 
     if(action==='complete_inbound'){
