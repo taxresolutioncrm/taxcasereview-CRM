@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import Papa from 'papaparse'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../context/AppContext'
@@ -180,9 +180,17 @@ function RestoreRelayPreSaleComposer(){
   </section>
 }
 
-export default function NewOffice() {
+export default function NewOffice({ loadCompanyDirectory } = {}) {
   const { user, showToast } = useApp()
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const [directoryError,setDirectoryError] = useState('')
+  const [directoryWarnings,setDirectoryWarnings] = useState([])
+  const [search,setSearch] = useState('')
+  const [productFilter,setProductFilter] = useState('all')
+  const [typeFilter,setTypeFilter] = useState('all')
+  const [presaleOpen,setPresaleOpen] = useState(false)
+  const [refreshing,setRefreshing] = useState(false)
   const allowed = PLATFORM_ADMIN_EMAILS.includes((user?.email || '').toLowerCase())
   const [saleHandoff, setSaleHandoff] = useState(null)
   const [offices, setOffices]   = useState(null) // null = not loaded yet
@@ -213,14 +221,26 @@ export default function NewOffice() {
     })()
   }, [allowed, searchParams])
 
-  async function loadOffices() {
-    const { data, error } = await supabase.rpc('list_tenants')
-    if (error) { showToast('❌ ' + error.message); return }
-    setOffices(data || [])
+  async function loadOffices(force = false) {
+    setRefreshing(true);setDirectoryError('')
+    try {
+      if (loadCompanyDirectory) {
+        const result = await loadCompanyDirectory(force)
+        setOffices(result.rows.filter(o=>!o.is_product_main))
+        setDirectoryWarnings(result.warnings || [])
+      } else {
+        const { data, error } = await supabase.rpc('list_tenants')
+        if(error) throw error
+        setOffices((data || []).map(o=>({...o,product:'taxres_crm',is_demo:String(o.tenant_code||'').toUpperCase()==='DEMO'||/\bdemo\b/i.test(o.firm_name||'')})))
+        setDirectoryWarnings(['Only local TaxRes offices are available in this view. Open the RomyLabs Admin Portal for the cross-product directory.'])
+      }
+    } catch(error) {
+      setDirectoryError(error?.message || 'Unable to retrieve company directory')
+    } finally { setRefreshing(false) }
   }
 
   function openDetail(id) { setSelectedId(id); setView('detail') }
-  function backToList() { setView('list'); setSelectedId(null); loadOffices() }
+  function backToList() { setView('list'); setSelectedId(null); loadOffices(true) }
 
   if (!allowed) return (
     <div style={{padding:40,maxWidth:520}}>
@@ -233,60 +253,67 @@ export default function NewOffice() {
   if (view === 'detail') return <OfficeDetail tenantId={selectedId} onBack={backToList} showToast={showToast} onImport={()=>setView('import')} onSlackImport={()=>setView('slack-import')} />
   if (view === 'import') return <DataImport tenantId={selectedId} onBack={()=>setView('detail')} showToast={showToast} />
   if (view === 'slack-import') return <SlackImport tenantId={selectedId} onBack={()=>setView('detail')} showToast={showToast} />
+  const all=offices || []
+  const productName=key=>key==='nashville'?'Nashville Tax Solutions':(OFFICE_PRODUCTS.find(p=>p.key===key)?.label || key || 'TaxRes CRM')
+  const productKeys=[...new Set(all.map(o=>o.product || 'taxres_crm'))]
+  const visible=all.filter(o=>{
+    const key=o.product || 'taxres_crm'
+    return (productFilter==='all'||key===productFilter)
+      && (typeFilter==='all'||(typeFilter==='demo'?o.is_demo:!o.is_demo))
+      && (!search.trim()||[o.firm_name,o.tenant_code,o.admin_email,o.primary_contact_email,o.primary_contact_name,productName(key),o.status].some(v=>String(v||'').toLowerCase().includes(search.trim().toLowerCase())))
+  })
+  const groups=productKeys.map(key=>({key,rows:visible.filter(o=>(o.product||'taxres_crm')===key)})).filter(g=>g.rows.length)
+  const metricStyle={padding:16,border:'1px solid var(--br)',borderRadius:12,background:'var(--s1)'}
+  const filterStyle={minHeight:40,padding:'8px 10px',border:'1px solid var(--br)',borderRadius:8,background:'var(--s2)',color:'var(--tx)',minWidth:0}
+  const openCompany=o=>{
+    if (o.source_id || (o.product && o.product!=='taxres_crm')) navigate('/crm-admin/offices/'+encodeURIComponent(o.id))
+    else openDetail(o.id)
+  }
   return (
-    <div style={{padding:'28px 32px',maxWidth:820}}>
-      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:4}}>
-        <div style={{fontSize:20,fontWeight:800,color:'var(--tx)'}}>🏢 CRM Companies</div>
-        <button className="btn pri" onClick={() => setView('form')}>+ New Office</button>
+    <div style={{padding:'clamp(16px,3vw,32px)',width:'100%',maxWidth:1440,margin:'0 auto',boxSizing:'border-box'}}>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
+        <div><h1 style={{fontSize:24,fontWeight:800,color:'var(--tx)',margin:0}}>CRM Companies</h1>
+          <p style={{color:'var(--t3)',fontSize:13,margin:'6px 0 0'}}>Customer offices and demo environments across the RomyLabs portfolio. Manage contacts, contracts and office details without mixing tenant data.</p></div>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+          <button className="btn sec" onClick={()=>loadOffices(true)} disabled={refreshing}>{refreshing?'Refreshing…':'Refresh directory'}</button>
+          <button className="btn pri" onClick={()=>{setSaleHandoff(null);setView('form')}}>+ New Office</button>
+        </div>
       </div>
-      <div style={{color:'var(--t3)',fontSize:13,marginBottom:24}}>
-        Every office running on this platform, each on its own isolated tenant. Click one for contract info, contacts, phone numbers, and agreement files.
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,150px),1fr))',gap:12,margin:'22px 0'}}>
+        {[['Customer offices',all.filter(o=>!o.is_demo).length],['Active customers',all.filter(o=>!o.is_demo&&o.status==='active').length],['Demo offices',all.filter(o=>o.is_demo).length],['CRM products represented',productKeys.length]].map(([label,value])=><div key={label} style={metricStyle}><div style={{fontSize:12,color:'var(--t3)'}}>{label}</div><div style={{fontSize:25,fontWeight:800,color:'var(--tx)',marginTop:7}}>{offices===null?'—':value}</div></div>)}
       </div>
-
-      <RestoreRelayPreSaleComposer/>
-
-      <div style={{border:'1px solid var(--br)',borderRadius:10,overflow:'hidden'}}>
-        {offices === null ? (
-          <div style={{padding:24,color:'var(--t3)',fontSize:13}}>Loading offices…</div>
-        ) : offices.length === 0 ? (
-          <div style={{padding:24,color:'var(--t3)',fontSize:13}}>No offices yet.</div>
-        ) : (
-          <table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
-            <thead>
-              <tr style={{background:'var(--s2)',textAlign:'left'}}>
-                {['Firm','Code','Admin','Seats / Staff','Billing','Status'].map(h=>(
-                  <th key={h} style={{padding:'10px 14px',fontSize:11,fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.04em'}}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {offices.map(o => (
-                <tr key={o.id} onClick={()=>openDetail(o.id)}
-                  style={{borderTop:'1px solid var(--br)',cursor:'pointer'}}
-                  onMouseEnter={e=>e.currentTarget.style.background='var(--s2)'}
-                  onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
-                  <td style={{padding:'10px 14px',color:'var(--tx)',fontWeight:600}}>
-                    {o.brand_color && <span style={{display:'inline-block',width:9,height:9,borderRadius:'50%',background:o.brand_color,marginRight:8}}/>}
-                    {o.firm_name}
-                  </td>
-                  <td style={{padding:'10px 14px',color:'var(--t2)',fontFamily:'monospace'}}>{o.tenant_code}</td>
-                  <td style={{padding:'10px 14px',color:'var(--t2)'}}>{o.admin_email || '—'}</td>
-                  <td style={{padding:'10px 14px',color:'var(--t2)'}}>{(() => {
-                    const staff=Number(o.employee_count||0)
-                    const seats=Number(o.billing_seats||0)>0?Number(o.billing_seats):staff
-                    return `${seats} / ${staff}`
-                  })()}</td>
-                  <td style={{padding:'10px 14px',color:'var(--t2)'}}>{o.effective_monthly != null ? `$${Number(o.effective_monthly).toFixed(2)}/mo` : '—'}</td>
-                  <td style={{padding:'10px 14px'}}>
-                    <span style={{fontSize:11,fontWeight:700,padding:'3px 10px',borderRadius:20,textTransform:'capitalize',
-                      background:(STATUS_COLORS[o.status]||'#94a3b8')+'22',color:STATUS_COLORS[o.status]||'#94a3b8'}}>{o.status}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+      <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:16}}>
+        <input aria-label="Search companies" placeholder="Search name, code, contact or product…" value={search} onChange={e=>setSearch(e.target.value)} style={{...filterStyle,flex:'1 1 250px'}}/>
+        <select aria-label="CRM product" value={productFilter} onChange={e=>setProductFilter(e.target.value)} style={filterStyle}><option value="all">All CRM products</option>{productKeys.map(k=><option key={k} value={k}>{productName(k)}</option>)}</select>
+        <select aria-label="Office type" value={typeFilter} onChange={e=>setTypeFilter(e.target.value)} style={filterStyle}><option value="all">All office types</option><option value="customer">Customers</option><option value="demo">Demos</option></select>
       </div>
+      {directoryError&&<p role="alert" style={{color:'var(--bad)',fontSize:13}}>Directory refresh failed: {directoryError}</p>}
+      {directoryWarnings.length>0&&<div role="status" style={{...metricStyle,marginBottom:14,fontSize:12,color:'var(--t2)'}}>Partial directory coverage: {directoryWarnings.join(' • ')}. Missing data is not counted as zero.</div>}
+      <div style={{...metricStyle,marginBottom:20}}>
+        <button type="button" className="btn sec" aria-expanded={presaleOpen} onClick={()=>setPresaleOpen(v=>!v)}>{presaleOpen?'Hide':'Open'} Restore Relay pre-sale contracts</button>
+        {presaleOpen&&<div style={{marginTop:14}}><RestoreRelayPreSaleComposer/></div>}
+      </div>
+      {offices===null?(directoryError?null:<p style={{color:'var(--t3)'}}>Loading company directory…</p>):<>
+        <div style={{fontSize:12,color:'var(--t3)',marginBottom:12}}>{visible.length} of {all.length} known offices</div>
+        {groups.length===0&&<p style={{color:'var(--t3)'}}>No companies match these filters.</p>}
+        {groups.map(g=><section key={g.key} style={{marginBottom:24}}>
+          <h2 style={{fontSize:15,color:'var(--tx)',margin:'0 0 10px'}}>{productName(g.key)} <span style={{fontWeight:400,color:'var(--t3)',fontSize:12}}> · {g.rows.length} offices</span></h2>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,280px),1fr))',gap:12}}>
+            {g.rows.map(o=><button type="button" key={o.id} onClick={()=>openCompany(o)} style={{...metricStyle,textAlign:'left',cursor:'pointer',minWidth:0,color:'var(--tx)',display:'flex',flexDirection:'column',gap:10}}>
+              <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'flex-start'}}>
+                <strong style={{fontSize:15,overflowWrap:'anywhere'}}>{o.firm_name}</strong>
+                <span style={{fontSize:11,fontWeight:700,padding:'3px 8px',borderRadius:20,textTransform:'capitalize',background:(STATUS_COLORS[o.status]||'#94a3b8')+'22',color:STATUS_COLORS[o.status]||'#94a3b8'}}>{o.status||'Unknown'}</span>
+              </div>
+              <div style={{fontSize:12,color:'var(--t3)',overflowWrap:'anywhere'}}>{o.is_demo?'Demo':'Customer'}{o.tenant_code?' · '+o.tenant_code:''}</div>
+              <div style={{fontSize:12,color:'var(--t2)',overflowWrap:'anywhere'}}>{o.admin_email||o.primary_contact_email||'Contact unavailable'}</div>
+              <div style={{display:'flex',gap:14,flexWrap:'wrap',borderTop:'1px solid var(--br)',paddingTop:10,fontSize:12,color:'var(--t2)'}}>
+                <span>Seats: {o.billing_seats??'—'}</span><span>Staff: {o.employee_count??'—'}</span><span>Billing: {o.effective_monthly==null?'—':Number(o.effective_monthly).toLocaleString('en-US',{style:'currency',currency:'USD'})+'/mo'}</span>
+              </div>
+              <span style={{fontSize:12,fontWeight:700,color:'var(--tx)',marginTop:'auto'}}>View company →</span>
+            </button>)}
+          </div>
+        </section>)}
+      </>}
     </div>
   )
 }
