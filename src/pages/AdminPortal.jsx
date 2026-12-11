@@ -778,6 +778,8 @@ function AdminDialer() {
   const [voicemails, setVoicemails] = useState([])
   const [vmLoading, setVmLoading] = useState(true)
   const [recentCalls, setRecentCalls] = useState([])
+  const [recentCallsExpanded,setRecentCallsExpanded] = useState(false)
+  const recentCallsLimit = recentCallsExpanded ? recentCalls.length : 5
   const [callsLoading, setCallsLoading] = useState(true)
   const [recordings, setRecordings] = useState([])
   const [recordingsLoading, setRecordingsLoading] = useState(true)
@@ -1083,20 +1085,24 @@ function AdminDialer() {
         </div>
 
         <section aria-label="RomyLabs recent calls" style={{...S.card,marginTop:18,borderRadius:15,overflow:'hidden'}}>
-          <div style={{padding:'16px 18px',borderBottom:'1px solid rgba(139,92,246,.17)',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+          <div style={{padding:'10px 14px',borderBottom:'1px solid rgba(139,92,246,.17)',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
             <div><div style={{fontSize:15,fontWeight:900,color:'#f8fafc'}}>Recent calls</div>
-              <div style={{fontSize:11,color:'#94a3b8',marginTop:4}}>Select a call to load its number into the dialer</div></div>
+              <div style={{fontSize:11,color:'#94a3b8',marginTop:4}}>Latest calls · select a number to load the dialer</div></div>
             <button onClick={loadRecentCalls} disabled={callsLoading} style={{...S.btn('ghost'),padding:'8px 12px',fontSize:11}}>{callsLoading?'Refreshing…':'↻ Refresh'}</button>
           </div>
-          {callsLoading?<Spinner/>:recentCalls.length===0?<div style={{padding:32,textAlign:'center',color:'#94a3b8',fontSize:12}}>No RomyLabs calls to show yet.</div>:recentCalls.slice(0,30).map((call,i)=><div key={call.id||i} onClick={()=>loadRecentCallIntoDialer(call)} role={call.phone?'button':undefined} tabIndex={call.phone?0:undefined}
+          {callsLoading?<Spinner/>:recentCalls.length===0?<div style={{padding:32,textAlign:'center',color:'#94a3b8',fontSize:12}}>No RomyLabs calls to show yet.</div>:recentCalls.slice(0,recentCallsLimit).map((call,i)=><div key={call.id||i} onClick={()=>loadRecentCallIntoDialer(call)} role={call.phone?'button':undefined} tabIndex={call.phone?0:undefined}
             onKeyDown={e=>{if(call.phone&&(e.key==='Enter'||e.key===' ')){e.preventDefault();loadRecentCallIntoDialer(call)}}}
-            style={{padding:'13px 18px',display:'flex',alignItems:'center',gap:12,borderBottom:i<Math.min(recentCalls.length,30)-1?'1px solid rgba(139,92,246,.1)':'none',cursor:call.phone?'pointer':'default',flexWrap:'wrap'}}>
-            <div aria-hidden="true" style={{width:36,height:36,flex:'0 0 36px',borderRadius:11,display:'grid',placeItems:'center',background:call.direction==='Inbound'?'rgba(16,185,129,.11)':'rgba(99,102,241,.13)',color:call.direction==='Inbound'?'#34d399':'#a5b4fc',fontSize:17}}>{call.direction==='Inbound'?'↙':'↗'}</div>
+            style={{padding:'7px 14px',display:'flex',alignItems:'center',gap:9,borderBottom:i<Math.min(recentCalls.length,recentCallsLimit)-1?'1px solid rgba(139,92,246,.1)':'none',cursor:call.phone?'pointer':'default',flexWrap:'wrap'}}>
+            <div aria-hidden="true" style={{width:28,height:28,flex:'0 0 28px',borderRadius:8,display:'grid',placeItems:'center',background:call.direction==='Inbound'?'rgba(16,185,129,.11)':'rgba(99,102,241,.13)',color:call.direction==='Inbound'?'#34d399':'#a5b4fc',fontSize:14}}>{call.direction==='Inbound'?'↙':'↗'}</div>
             <div style={{flex:'1 1 180px',minWidth:0}}><div style={{fontSize:13,fontWeight:800,color:'#f1f5f9',overflowWrap:'anywhere'}}>{call.name||call.phone||'RomyLabs Call'}</div>
-              <div style={{fontSize:11,color:'#94a3b8',marginTop:4,overflowWrap:'anywhere'}}>{call.phone||'—'} · {call.created_at?new Date(call.created_at).toLocaleString():'—'}</div></div>
-            <span style={{fontSize:11,fontWeight:800,padding:'5px 10px',borderRadius:999,background:String(call.status).toLowerCase()==='missed'?'rgba(239,68,68,.12)':'rgba(99,102,241,.12)',color:String(call.status).toLowerCase()==='missed'?'#fca5a5':'#c4b5fd'}}>{call.status||'Unknown'}</span>
-            {call.phone&&<button disabled={relayStatus!=='ready'||calling} onClick={e=>{e.stopPropagation();callBack(call.phone,call.name)}} style={{...S.btn('ghost'),padding:'8px 11px',fontSize:11,opacity:relayStatus==='ready'&&!calling?1:.5}}>Call Back</button>}
+              <div style={{fontSize:11,color:'#94a3b8',marginTop:2,overflowWrap:'anywhere'}}>{call.phone||'—'} · {call.created_at?new Date(call.created_at).toLocaleString():'—'}</div></div>
+            <span style={{fontSize:11,fontWeight:800,padding:'3px 8px',borderRadius:999,background:String(call.status).toLowerCase()==='missed'?'rgba(239,68,68,.12)':'rgba(99,102,241,.12)',color:String(call.status).toLowerCase()==='missed'?'#fca5a5':'#c4b5fd'}}>{call.status||'Unknown'}</span>
+            {call.phone&&<button disabled={relayStatus!=='ready'||calling} onClick={e=>{e.stopPropagation();callBack(call.phone,call.name)}} style={{...S.btn('ghost'),padding:'6px 10px',fontSize:11,opacity:relayStatus==='ready'&&!calling?1:.5}}>Call Back</button>}
           </div>)}
+          {recentCalls.length>5&&<div style={{padding:'9px 14px',borderTop:'1px solid rgba(139,92,246,.17)',display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
+            <span style={{fontSize:11,color:'#94a3b8'}}>Showing {Math.min(recentCallsLimit,recentCalls.length)} of {recentCalls.length} recent calls</span>
+            <button type="button" aria-expanded={recentCallsExpanded} onClick={()=>setRecentCallsExpanded(v=>!v)} style={{...S.btn('ghost'),padding:'6px 12px',fontSize:11}}>{recentCallsExpanded?'Show fewer':'View all recent calls'}</button>
+          </div>}
         </section>
       </>}
 
