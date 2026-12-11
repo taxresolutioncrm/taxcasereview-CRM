@@ -59,6 +59,18 @@ serve(async req=>{
     }
     const {error}=await admin.from('sms_messages').insert({tenant_id:tenantId,clientName:clientName||from,phone:from,body:body.slice(0,10000),media:media.length?media:null,status:'Received',direction:'inbound',signalwire_sms_id:sid,created_at:new Date().toISOString()})
     if(error&&error.code!=='23505')throw error
+    // RomyLabs-only STOP/START handling so the CRM stops texting people who opted out.
+    // Other tenants are untouched; failures here never block message storage.
+    if(String(tenantId)==='a0000000-0000-0000-0000-000000000001'&&last10.length===10){
+      try{
+        const kw=body.trim().toLowerCase().replace(/[.!\s]+$/,'')
+        if(['stop','stopall','unsubscribe','cancel','end','quit'].includes(kw)){
+          await admin.from('romylabs_sms_opt_outs').upsert({tenant_id:tenantId,phone10:last10,source:'inbound_stop',opted_out_at:new Date().toISOString()},{onConflict:'tenant_id,phone10'})
+        }else if(['start','unstop'].includes(kw)){
+          await admin.from('romylabs_sms_opt_outs').delete().eq('tenant_id',tenantId).eq('phone10',last10)
+        }
+      }catch(e){console.error('[receive-sms] romylabs opt-out update failed',e)}
+    }
     return respond()
   }catch(e){console.error('[receive-sms]',e);return respond(500)}
 })

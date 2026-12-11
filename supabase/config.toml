@@ -300,3 +300,7 @@ verify_jwt = false
 # header; never called by browsers or the application layer.
 [functions.stalwart-route-repair]
 verify_jwt = false
+[functions.romylabs-sms-status]
+verify_jwt = false
+[functions.romylabs-call-process]
+verify_jwt = false
