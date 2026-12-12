@@ -128,7 +128,7 @@ let platformOfficeRowsCache = null
 let platformOfficeRowsCacheAt = 0
 let platformOfficeRowsInflight = null
 const PLATFORM_OFFICE_CACHE_MS = 60000
-const PLATFORM_BATCH_BUDGET_MS = 12000
+const PLATFORM_BATCH_BUDGET_MS = 8000
 const platformMetricsRequests = new Map()
 function requestPlatformMetricsBatch(products) {
   const key = [...new Set(products)].sort().join(',')
@@ -287,7 +287,7 @@ async function loadPlatformOfficeRowsFresh({ directoryOnly = false, directoryPro
         const response = await metricsTimeout(
           supabase.functions.invoke('hub-proxy', { body:{ product:key } }),
           key + ' individual retry',
-          11000,
+          4000,
         )
         return { key, ...response }
       } catch (error) { return { key, data:null, error } }
@@ -2466,7 +2466,7 @@ function OfficesList() {
     let cancelled=false
     ;(async()=>{
       try {
-        const directoryPromise = fetchPlatformOfficeDirectory()
+        const directoryPromise = refreshKey > 0 || !platformOfficeRowsCache || Date.now() - platformOfficeRowsCacheAt >= PLATFORM_OFFICE_CACHE_MS ? fetchPlatformOfficeDirectory() : null
         if (!platformOfficeRowsCache) {
           const directory = await loadPlatformOfficeRowsFresh({directoryOnly:true,directoryPromise})
           if(cancelled) return
@@ -6113,20 +6113,23 @@ function CommandCenter() {
   const [businessClarityLoading,setBusinessClarityLoading]=useState(false)
   const [businessClaritySaving,setBusinessClaritySaving]=useState(false)
   const [businessClarityTick,setBusinessClarityTick]=useState(0)
+  const clarityTrackingId=clarityRows.find(r=>r.product_id===seoProduct)?.tracking_id
+  const claritySnapshots=React.useRef(new Map())
   useEffect(()=>{
     if(tab!=='search'||seoProduct==='pool_crm')return
     let cancelled=false
-    setBusinessClarity(null)
+    const key=JSON.stringify([seoProduct,clarityTrackingId])
+    setBusinessClarity(claritySnapshots.current.get(key)||null)
     setBusinessClarityToken('')
     setBusinessClarityError('')
-    const tracking=clarityRows.find(r=>r.product_id===seoProduct)?.tracking_id
-    if(!tracking)return
+    if(!clarityTrackingId){setBusinessClarityLoading(false);return}
     setBusinessClarityLoading(true)
-    supabase.functions.invoke('business-clarity-data',{body:{product_id:seoProduct,action:'status'}})
+    supabase.functions.invoke('business-clarity-data',{body:{product_id:seoProduct,action:'status'},signal:AbortSignal.timeout(12000)})
       .then(({data,error})=>{
         if(cancelled)return
         if(error||data?.error) setBusinessClarityError(data?.error||error?.message||'Clarity unavailable')
         else {
+          claritySnapshots.current.set(key,data)
           setBusinessClarity(data)
           if(data?.connected && data?.product_id===seoProduct) {
             setClarityRows(rows=>{
@@ -6140,7 +6143,7 @@ function CommandCenter() {
       }).catch(error=>{if(!cancelled)setBusinessClarityError(String(error?.message||error))})
       .finally(()=>{if(!cancelled)setBusinessClarityLoading(false)})
     return()=>{cancelled=true}
-  },[tab,seoProduct,businessClarityTick,clarityRows])
+  },[tab,seoProduct,businessClarityTick,clarityTrackingId])
   async function connectBusinessClarity(){
     const token=businessClarityToken.trim()
     if(!token)return
@@ -6202,13 +6205,8 @@ function CommandCenter() {
     async function checkSys(){
       let dbOk=false
       try { const r=await supabase.from('tenants').select('id').limit(1); dbOk=!r.error } catch(_){}
-      const fixed = {
-        mailOk: await reachable('https://webmail.taxrescrm.net:7443'),
-        netOk: await reachable('https://taxrescrm.net'),
-        appOk: await reachable('https://taxrescrm.app'),
-        romylabsOk: await reachable('https://romylabs.com'),
-        adminOk: await reachable('https://admin.romylabs.com'),
-      }
+      const [mailOk,netOk,appOk,romylabsOk,adminOk]=await Promise.all(['https://webmail.taxrescrm.net:7443','https://taxrescrm.net','https://taxrescrm.app','https://romylabs.com','https://admin.romylabs.com'].map(reachable))
+      const fixed={mailOk,netOk,appOk,romylabsOk,adminOk}
       const productRows = mergeProductRegistry(reportingProducts)
         .filter(p=>!p.isTenant && (p.websiteUrl || p.appUrl))
       const productChecks = await Promise.all(productRows.map(async p => ({
@@ -6286,7 +6284,7 @@ function CommandCenter() {
     setGscError('')
     setGscData(snapshot || null)
     try {
-      const { data: gsc, error } = await supabase.functions.invoke('gsc-data', { body: { product_key: productKey, range_days: rangeDays } })
+      const { data: gsc, error } = await supabase.functions.invoke('gsc-data', { body: { product_key: productKey, range_days: rangeDays }, signal:AbortSignal.timeout(20000) })
       if (requestId !== gscRequestRef.current) return
       if (error) throw error
       if (gsc?.error) throw new Error(gsc.error)
@@ -7130,7 +7128,7 @@ function CommandCenter() {
                 <span aria-hidden="true" style={{fontSize:16}}>🟣</span>
                 <strong style={{fontSize:14,fontWeight:800,color:'#fff'}}>Microsoft Clarity · {name}</strong>
                 <span style={{marginLeft:'auto',fontSize:10,fontWeight:700,padding:'3px 9px',borderRadius:10,background:businessClarity?.connected?'rgba(16,185,129,.15)':'rgba(245,158,11,.12)',color:businessClarity?.connected?'#10b981':'#fbbf24'}}>
-                  {businessClarity?.connected?'Analytics API connected':id?'Tracking registered · API not connected':'Clarity project not registered'}
+                  {businessClarityLoading?'Checking connection…':businessClarityError?'Connection check failed':businessClarity?.connected?'Analytics API connected':id?'Tracking registered · API not connected':'Clarity project not registered'}
                 </span>
               </div>
               <p style={{fontSize:12,color:'#cbd5e1'}}>Project: {id||'Not registered'} · Website tracking and reporting are verified separately.</p>
@@ -7145,7 +7143,7 @@ function CommandCenter() {
               </div>}
               {businessClarityLoading&&<p role="status">Checking Clarity analytics…</p>}
               {businessClarityError&&<p role="alert" style={{color:'#fca5a5',fontSize:12}}>{businessClarityError}</p>}
-              {id&&!businessClarity?.connected&&<div style={{padding:14,border:'1px solid rgba(99,102,241,.3)',borderRadius:9}}>
+              {id&&!businessClarityLoading&&!businessClarityError&&businessClarity&&!businessClarity.connected&&<div style={{padding:14,border:'1px solid rgba(99,102,241,.3)',borderRadius:9}}>
                 <strong style={{fontSize:12}}>Connect existing {name} Clarity analytics</strong>
                 <p style={{fontSize:11,color:'#94a3b8'}}>Generate this business's Data Export API token in Microsoft Clarity Settings → Data Export. Tokens are stored separately and encrypted.</p>
                 <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
