@@ -127,7 +127,7 @@ const EXTERNAL_OFFICE_PRODUCTS = {
 let platformOfficeRowsCache = null
 let platformOfficeRowsCacheAt = 0
 let platformOfficeRowsInflight = null
-const PLATFORM_OFFICE_CACHE_MS = 20000
+const PLATFORM_OFFICE_CACHE_MS = 60000
 const PLATFORM_BATCH_BUDGET_MS = 12000
 const platformMetricsRequests = new Map()
 function requestPlatformMetricsBatch(products) {
@@ -2466,13 +2466,19 @@ function OfficesList() {
     let cancelled=false
     ;(async()=>{
       try {
-        const { rows: allRows } = await loadPlatformOfficeRows()
+        const directoryPromise = fetchPlatformOfficeDirectory()
+        if (!platformOfficeRowsCache) {
+          const directory = await loadPlatformOfficeRowsFresh({directoryOnly:true,directoryPromise})
+          if(cancelled) return
+          setRows(directory.rows)
+        } else if (!cancelled) setRows(platformOfficeRowsCache.rows)
+        const { rows: allRows } = await loadPlatformOfficeRows(refreshKey > 0,directoryPromise)
         if(cancelled) return
         setRows(allRows)
         setLoadError('')
       } catch(error) {
         if(cancelled) return
-        setRows([])
+        setRows(current => current || [])
         setLoadError(error?.message || 'Unable to load offices')
       }
     })()
@@ -4341,8 +4347,7 @@ function ProductsTab({ supabase, taxresActivity = [] }) {
     try {
       // Route through hub-proxy — HUB_METRICS_SECRET never reaches the browser.
       // Browser sends its Supabase JWT; hub-proxy verifies platform_admin server-side.
-      const refreshed = await supabase.auth.refreshSession()
-      const session = refreshed?.data?.session || (await supabase.auth.getSession())?.data?.session
+      const session = (await supabase.auth.getSession())?.data?.session || (await supabase.auth.refreshSession())?.data?.session
       if (!session?.access_token) throw new Error('Not authenticated')
       const HUB_PROXY = 'https://mpxgxfqdbquzkrvvejkh.supabase.co/functions/v1/hub-proxy'
       let res = await fetch(HUB_PROXY, {
@@ -4439,8 +4444,7 @@ function ProductsTab({ supabase, taxresActivity = [] }) {
     let cancelled = false
     ;(async () => {
       try {
-        const refreshed = await supabase.auth.refreshSession()
-        const session = refreshed?.data?.session || (await supabase.auth.getSession())?.data?.session
+        const session = (await supabase.auth.getSession())?.data?.session || (await supabase.auth.refreshSession())?.data?.session
         if (!session?.access_token) throw new Error('Not authenticated')
         const keys = productMetricsKey.split('|').filter(Boolean)
         const res = await fetch('https://mpxgxfqdbquzkrvvejkh.supabase.co/functions/v1/hub-proxy', {
@@ -5934,8 +5938,7 @@ function CommandCenter() {
 
   const fetchCrmProductMetrics = React.useCallback(async (productKey) => {
     if (!productKey) return null
-    const refreshed = await supabase.auth.refreshSession()
-    const activeSession = refreshed?.data?.session || (await supabase.auth.getSession())?.data?.session
+    const activeSession = (await supabase.auth.getSession())?.data?.session || (await supabase.auth.refreshSession())?.data?.session
     let token = activeSession?.access_token
     if (!token) throw new Error('Admin session unavailable')
     const endpoint = 'https://mpxgxfqdbquzkrvvejkh.supabase.co/functions/v1/hub-proxy'
@@ -6044,6 +6047,8 @@ function CommandCenter() {
   const [gscError, setGscError] = useState('')
   const [gscCached, setGscCached] = useState(false)
   const [gscRangeDays, setGscRangeDays] = useState(0)
+  const gscRequestRef = React.useRef(0)
+  const gscSnapshotsRef = React.useRef(new Map())
   // PoolVerge Clarity is a separate API integration, not a Google metric.
   const [poolClarity, setPoolClarity] = useState(null)
   const [poolClarityError, setPoolClarityError] = useState('')
@@ -6272,16 +6277,21 @@ function CommandCenter() {
   }
 
   async function fetchGSC(productKey = 'taxres_crm', rangeDays = gscRangeDays) {
+    const requestId = ++gscRequestRef.current
+    const key = JSON.stringify([productKey, rangeDays])
+    const snapshot = gscSnapshotsRef.current.get(key)
     setGscLoading(true)
     setGscConnected(false)
-    setGscCached(false)
+    setGscCached(Boolean(snapshot))
     setGscError('')
-    setGscData(null)
+    setGscData(snapshot || null)
     try {
       const { data: gsc, error } = await supabase.functions.invoke('gsc-data', { body: { product_key: productKey, range_days: rangeDays } })
+      if (requestId !== gscRequestRef.current) return
       if (error) throw error
       if (gsc?.error) throw new Error(gsc.error)
       if (gsc?.dataAvailable) {
+        gscSnapshotsRef.current.set(key, gsc)
         setGscData(gsc)
         setGscCached(Boolean(gsc.cached || gsc.degraded))
       }
@@ -6295,9 +6305,9 @@ function CommandCenter() {
         ))
       }
     } catch(e) {
-      setGscError(String(e?.message || e))
+      if (requestId === gscRequestRef.current) setGscError(String(e?.message || e))
     } finally {
-      setGscLoading(false)
+      if (requestId === gscRequestRef.current) setGscLoading(false)
     }
   }
 
@@ -6965,7 +6975,7 @@ function CommandCenter() {
               </div>
               {gscConnected
                 ? <span style={{ fontSize:10, fontWeight:700, padding:'2px 8px', borderRadius:10, background:'rgba(16,185,129,.15)', color:'#10b981', marginLeft:'auto' }}>✅ Connected</span>
-                : <span style={{ fontSize:10, fontWeight:700, padding:'2px 8px', borderRadius:10, background:'rgba(99,102,241,.15)', color:'#a5b4fc', marginLeft:'auto' }}>{gscCached ? 'Cached · reconnect needed' : 'Not connected'}</span>
+                : <span style={{ fontSize:10, fontWeight:700, padding:'2px 8px', borderRadius:10, background:'rgba(99,102,241,.15)', color:'#a5b4fc', marginLeft:'auto' }}>{gscLoading ? 'Refreshing…' : gscCached ? 'Cached · live data unavailable' : 'Not connected'}</span>
               }
             </div>
             {(()=>{ const sd = gscData?.dataAvailable ? gscData : null; return (<>
