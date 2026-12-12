@@ -5670,6 +5670,9 @@ function CommandCenter() {
   const tab = searchParams.get('tab') || 'overview'
   const setTab = (key) => setSearchParams({ tab: key }, { replace: false })
   const [commandData, setData] = useState(null)
+  // Only modules consuming the shared operational payload may initiate its expensive RPCs.
+  const needsCommandData = ['overview','crm','sales','goals'].includes(tab)
+  const commandLoadRef = React.useRef(null)
   const [commandRetry, setCommandRetry] = useState(0)
   const data = commandData || { greeting:new Date().getHours()<12?'Good morning':new Date().getHours()<17?'Good afternoon':'Good evening', todayDate:new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}) }
   const [crmProduct, setCrmProduct] = useState('taxres_crm')
@@ -5724,6 +5727,9 @@ function CommandCenter() {
   }, [tab, crmProduct])
 
   useEffect(() => {
+    if (!needsCommandData) return
+    if (commandLoadRef.current === commandRetry) return
+    commandLoadRef.current = commandRetry
     async function load() {
       const now = new Date()
       const h = now.getHours()
@@ -5858,7 +5864,7 @@ function CommandCenter() {
       }
     }
     load()
-  }, [commandRetry])
+  }, [commandRetry, needsCommandData])
 
   // ── Reporting registry — dynamic product list from romylabs_products ──
   React.useEffect(() => {
@@ -5962,6 +5968,7 @@ function CommandCenter() {
   }, [])
 
   React.useEffect(() => {
+    if (tab !== 'crm') return
     if (liveMetricsVersion > 0 && liveMetricsProduct && liveMetricsProduct !== crmProduct) return
     setCrmAccount('all')
     setCrmAccountMetrics(null)
@@ -5977,14 +5984,14 @@ function CommandCenter() {
       .catch(err => { if (!cancelled) { setCrmRemoteData(null); setCrmRemoteError(String(err?.message || err)) } })
       .finally(() => { if (!cancelled) setCrmRemoteLoading(false) })
     return () => { cancelled = true }
-  }, [crmProduct, fetchCrmProductMetrics, reportingProducts, liveMetricsVersion, liveMetricsProduct])
+  }, [tab, crmProduct, fetchCrmProductMetrics, reportingProducts, liveMetricsVersion, liveMetricsProduct])
 
   React.useEffect(() => {
     setCrmAccountMetrics(null)
   }, [crmProduct, crmAccount])
 
   React.useEffect(() => {
-    if (crmProduct !== 'taxres_crm' || !data) {
+    if (tab !== 'crm' || crmProduct !== 'taxres_crm') {
       setTaxresScopeData(null)
       setTaxresScopeError('')
       setTaxresScopeLoading(false)
@@ -6034,7 +6041,7 @@ function CommandCenter() {
       .finally(() => { if (!cancelled) setTaxresScopeLoading(false) })
 
     return () => { cancelled = true }
-  }, [crmProduct, crmAccount, data])
+  }, [tab, crmProduct, crmAccount])
 
   // SEO selection is referenced by the GSC useEffect dependency array below.
   // Initialize it BEFORE any hooks that evaluate seoProduct during render.
@@ -6481,7 +6488,7 @@ function CommandCenter() {
     if (tab==='marketing' && ga4EnabledProducts.includes(marketingProduct)) loadGA4()
   }, [tab, marketingProduct, ga4EnabledProducts])
 
-  if (loadError && tab !== 'overview') return (
+  if (loadError && needsCommandData && tab !== 'overview') return (
     <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'80vh' }}>
       <div style={{ textAlign:'center', maxWidth:500 }}>
         <div style={{ fontSize:32, marginBottom:12 }}>⚠️</div>
@@ -6492,7 +6499,7 @@ function CommandCenter() {
     </div>
   )
 
-  if (!commandData && tab !== 'overview') return (
+  if (!commandData && needsCommandData && tab !== 'overview') return (
     <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'80vh' }}>
       <div style={{ textAlign:'center' }}>
         <div style={{ fontSize:32, marginBottom:12 }}>⚡</div>
