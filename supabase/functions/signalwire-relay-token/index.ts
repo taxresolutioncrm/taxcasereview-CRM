@@ -107,6 +107,10 @@ serve(async (req) => {
     }
     const useRomyLabs = requestedContext === 'romylabs' && platformAdmin && /^\+\d{10,15}$/.test(romylabsNumber)
     if (useRomyLabs) resource = 'romylabs-owner'
+    if (requestedContext === 'romylabs' && !useRomyLabs) {
+      return new Response(JSON.stringify({ error: 'Unauthorized for the RomyLabs phone context.' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
 
     const auth = 'Basic ' + btoa(`${settings.sw_project_id}:${settings.sw_api_token}`)
     const resp = await fetch(`https://${settings.sw_space_url}/api/relay/rest/jwt`, {

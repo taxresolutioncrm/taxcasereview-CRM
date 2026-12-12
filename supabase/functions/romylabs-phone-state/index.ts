@@ -589,7 +589,7 @@ serve(async req=>{
     if(action==='direct_outbound_state'){
       const id=String(body?.id||'')
       const state=String(body?.status||'')
-      if(!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/.test(id)||!['ringing','connected','completed'].includes(state))return json({error:'Invalid outbound state'},400)
+      if(!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/.test(id)||!['ringing','connected','completed','failed','canceled'].includes(state))return json({error:'Invalid outbound state'},400)
       const {data,error}=await db.from('outbound_calls').update({status:state})
         .eq('tenant_id',TENANT).eq('id',id).neq('status','completed').select('id')
       return error?json({error:'Unable to update outbound call'},500):json({ok:true,updated:(data||[]).length>0})
