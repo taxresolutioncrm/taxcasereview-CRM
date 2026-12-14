@@ -27,7 +27,7 @@ export const PRODUCT_BOOKING_CONFIGS = {
     key:           'taxres_crm',
     name:          'TaxRes CRM',
     logo:          '/taxrescrm-logo.png',
-    favicon:       '/taxrescrm-favicon.png',
+    favicon:       '/taxrescrm-favicon.png?v=20261214-booking',
     logoAlt:       'TaxRes CRM',
     headline:      'Schedule an Appointment',
     types:         ['Free Consultation', 'Product Demo', 'Follow-Up Call'],

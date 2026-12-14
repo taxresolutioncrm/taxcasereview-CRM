@@ -24,8 +24,14 @@ function isRomyLabsAdminHost() {
   }
 }
 
+// Public booking owns its tab identity, independently of a logged-in office.
+function isPublicBookingRoute() {
+  return typeof window !== 'undefined' && /^\/book\/?$/.test(window.location.pathname)
+}
+
 function setBrowserTitle(title) {
   try {
+    if (isPublicBookingRoute() && !isRomyLabsAdminHost()) return
     document.title = isRomyLabsAdminHost() ? 'RomyLabs Admin' : title
   } catch (_) {}
 }
@@ -181,6 +187,7 @@ export async function loadFirmBrandingPublic(tenantHint) {
 // RomyLabs Admin browser identity on admin.romylabs.com.
 function setFavicon(tenantId, name) {
   try {
+    if (isPublicBookingRoute() && !isRomyLabsAdminHost()) return
     if (isRomyLabsAdminHost()) {
       document.querySelectorAll('link[rel*="icon"]').forEach(el => {
         el.setAttribute('type', 'image/svg+xml')

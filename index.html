@@ -19,14 +19,18 @@
       })();
     </script>
     <title>TaxRes CRM</title>
-    <link id="app-favicon" rel="icon" type="image/png" href="/taxrescrm-favicon.png" />
-    <link id="app-apple-touch-icon" rel="apple-touch-icon" sizes="180x180" href="/taxrescrm-favicon.png" />
+    <link id="app-favicon" rel="icon" type="image/png" href="/taxrescrm-favicon.png?v=20261214-booking" />
+    <link id="app-apple-touch-icon" rel="apple-touch-icon" sizes="180x180" href="/taxrescrm-favicon.png?v=20261214-booking" />
     <script>
       (function () {
         var params = new URLSearchParams(window.location.search);
         var product = (params.get('product') || '').toLowerCase();
         var lang = (params.get('lang') || '').toLowerCase();
         var isAdminHost = window.location.hostname.toLowerCase() === 'admin.romylabs.com';
+
+        if (!isAdminHost && /^\/book\/?$/.test(window.location.pathname) && (!product || product === 'taxres_crm')) {
+          document.title = params.get('demo') === 'true' ? 'TaxRes CRM — Book a Demo' : 'TaxRes CRM — Schedule an Appointment';
+        }
 
         if (!isAdminHost && product === 'arcvena') {
           document.title = 'Schedule an Arcvena Demo';
