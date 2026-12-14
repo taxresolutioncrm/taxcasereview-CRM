@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const source=readFileSync('src/lib/firmBranding.js','utf8');
+const code=source.slice(source.indexOf('const ROMYLABS_ADMIN_HOST'),source.indexOf('// Slug for per-tenant'))+'\n'+source.slice(source.indexOf('function setFavicon('),source.indexOf('export function firmFooterLine'));
+const icon={href:'taxrescrm-favicon.png',setAttribute(k,v){this[k]=v}};
+const document={title:'TaxRes CRM — Book a Demo',querySelectorAll:()=>[icon]};
+const window={location:{hostname:'taxrescrm.app',pathname:'/book'}};
+const ctx=vm.createContext({window,document,FIRM:{logoUrl:''},CENTURION_TENANT_ID:'centurion',CENTURION_FAVICON_DATA_URL:'centurion-icon'});
+vm.runInContext(code,ctx);
+vm.runInContext("setBrowserTitle('Tax Case Review — IRS Resolution CRM');setFavicon('61a89aef-0e7e-4ea2-b222-44ab2024655a','Tax Case Review')",ctx);
+assert.equal(document.title,'TaxRes CRM — Book a Demo');assert.equal(icon.href,'taxrescrm-favicon.png');
+window.location.pathname='/clients';vm.runInContext("setBrowserTitle('Tax Case Review');setFavicon('61a89aef-0e7e-4ea2-b222-44ab2024655a','Tax Case Review')",ctx);assert.equal(document.title,'Tax Case Review');assert.equal(icon.href,'/favicon.png');
+window.location.hostname='admin.romylabs.com';window.location.pathname='/book';vm.runInContext("setBrowserTitle('other');setFavicon('other','other')",ctx);assert.equal(document.title,'RomyLabs Admin');assert.match(icon.href,/romylabs-favicon/);
+console.log('PASS booking tab branding ownership and tenant/admin isolation');
