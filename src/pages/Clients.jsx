@@ -2141,12 +2141,12 @@ export default function Clients() {
   // or an automated process without a manual refresh. Scoped to only run
   // while a specific client is open, and re-subscribes if you switch clients.
   useEffect(() => {
-    if (!detail?.name || !myTenantId) return
+    if (!detail?.name || !detail?.id || !myTenantId) return
     const name = detail.name
     let active=true
     async function refreshNotes(event) {
       if(event && (String(event.detail?.clientId)!==String(detail.id)||event.detail?.tenantId!==myTenantId))return
-      const {data,error}=await supabase.from('client_notes').select('id,client_id,clientname,text,author,type,note_type,visible_to_client,created_at,last_edited_at,last_edited_by_employee_id,last_edited_by_name,edit_version,note_flag').eq('tenant_id',myTenantId).or('client_id.eq.'+detail.id+',and(client_id.is.null,clientname.eq."'+name.replace(/["\\]/g,'\\    function reload() { loadRelated(name) }')+'")').order('created_at',{ascending:false})
+      const {data,error}=await queryClientNotes(name,detail.id)
       if(active&&!error)setRelNotes(data||[])
     }
     window.addEventListener('taxres:client-note-saved',refreshNotes)
@@ -2273,6 +2273,16 @@ export default function Clients() {
     return !error
   }
 
+  async function queryClientNotes(clientName, clientId) {
+    const query=()=>supabase.from('client_notes').select('id,client_id,clientname,text,author,type,note_type,visible_to_client,created_at,last_edited_at,last_edited_by_employee_id,last_edited_by_name,edit_version,note_flag').eq('tenant_id',myTenantId)
+    const [exact,legacy]=await Promise.all([
+      clientId ? query().eq('client_id',String(clientId)).order('created_at',{ascending:false}) : Promise.resolve({data:[],error:null}),
+      query().is('client_id',null).eq('clientname',clientName).order('created_at',{ascending:false})
+    ])
+    if(exact.error||legacy.error)return {data:null,error:exact.error||legacy.error}
+    return {data:[...(exact.data||[]),...(legacy.data||[])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))),error:null}
+  }
+
   async function loadRelated(clientName, clientId = (detail?.name === clientName ? detail?.id : null)) {
     if (!myTenantId) { setLoadingRel(false); return }
     setLoadingRel(true)
@@ -2282,7 +2292,7 @@ export default function Clients() {
       supabase.from('tasks').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).not('deleted','is',true).order('dueDate',{ascending:true}).order('created_at',{ascending:true}),
       supabase.from('invoices').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).order('created_at',{ascending:false}),
       (clientId ? docsQuery.eq('client_id', String(clientId)) : docsQuery.eq('client', clientName)).order('created_at',{ascending:false}),
-      supabase.from('client_notes').select('id,client_id,clientname,text,author,type,note_type,visible_to_client,created_at,last_edited_at,last_edited_by_employee_id,last_edited_by_name,edit_version,note_flag').eq('tenant_id', myTenantId).eq('clientname', clientName).order('created_at',{ascending:false}),
+      queryClientNotes(clientName,clientId),
       supabase.from('payments').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).order('created_at',{ascending:false}),
       supabase.from('sms_messages').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).order('created_at',{ascending:false}),
       supabase.from('deadlines').select('*').eq('tenant_id', myTenantId).eq('clientName', clientName).order('dueDate',{ascending:true}),

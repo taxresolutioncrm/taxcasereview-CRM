@@ -26,7 +26,7 @@ function fmtH(h) { return `${Number(h || 0).toFixed(2)}h` }
 
 export default function TimeEntry({ clientId, clientName, embed = false, newEntryRequest = 0 }) {
   const [searchParams] = useSearchParams()
-  const { user, employeeName, showToast, myTenantId } = useApp()
+  const { showToast, myTenantId } = useApp()
 
   // If embedded in Clients page, clientId/clientName come as props.
   // If standalone page, read from URL or show all entries.
@@ -378,7 +378,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
 
             {/* Client */}
-            {!filterClient && (
+            {!filterClientId && (
               <div style={{ gridColumn: '1/-1', position: 'relative' }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--t3)', display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '.05em' }}>Client *</label>
                 <input value={clientSearch} onChange={e => { setClientSearch(e.target.value); fld('client_name', e.target.value); fld('client_id', ''); setShowClientDrop(true) }}
