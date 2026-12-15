@@ -2143,16 +2143,23 @@ export default function Clients() {
   useEffect(() => {
     if (!detail?.name || !myTenantId) return
     const name = detail.name
-    function reload() { loadRelated(name) }
+    let active=true
+    async function refreshNotes(event) {
+      if(event && (String(event.detail?.clientId)!==String(detail.id)||event.detail?.tenantId!==myTenantId))return
+      const {data,error}=await supabase.from('client_notes').select('id,client_id,clientname,text,author,type,note_type,visible_to_client,created_at,last_edited_at,last_edited_by_employee_id,last_edited_by_name,edit_version,note_flag').eq('tenant_id',myTenantId).or('client_id.eq.'+detail.id+',and(client_id.is.null,clientname.eq."'+name.replace(/["\\]/g,'\\    function reload() { loadRelated(name) }')+'")').order('created_at',{ascending:false})
+      if(active&&!error)setRelNotes(data||[])
+    }
+    window.addEventListener('taxres:client-note-saved',refreshNotes)
+    function reload() { loadRelated(name,detail.id) }
     const filter = `tenant_id=eq.${myTenantId}`
     const ch = supabase.channel('client-detail-rt-' + myTenantId + '-' + (detail.id || name))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_notes', filter }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_notes', filter }, () => refreshNotes())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'documents', filter }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'cases', filter }, reload)
       .subscribe()
-    return () => { supabase.removeChannel(ch) }
+    return () => { active=false;window.removeEventListener('taxres:client-note-saved',refreshNotes);supabase.removeChannel(ch) }
   }, [detail?.id, detail?.name, myTenantId])
 
   // Save scroll position before refresh/navigation away, restore after detail (+ related data) loads.

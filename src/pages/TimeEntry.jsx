@@ -5,7 +5,7 @@
 // Per-activity rates; rate is snapshotted at entry time.
 // WIP = unbilled entries. Billed = marked billed (linked to invoice).
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../context/AppContext'
@@ -46,6 +46,8 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   const [form,        setForm]        = useState({ ...BLANK })
   const [editId,      setEditId]      = useState(null)
   const [saving,      setSaving]      = useState(false)
+  const [noteChoice,setNoteChoice] = useState('')
+  const requestId=useRef(null), saveLock=useRef(false)
   const [filterBilled, setFilterBilled] = useState('all') // 'all' | 'wip' | 'billed'
   const [clientSearch, setClientSearch] = useState(filterClient)
   const [showClientDrop, setShowClientDrop] = useState(false)
@@ -53,7 +55,6 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   function fld(k, v) { setForm(f => ({ ...f, [k]: v })) }
 
   const load = useCallback(async () => {
-    setLoading(true)
     const [{ data: ents }, { data: acts }, { data: cls }] = await Promise.all([
       filterClientId
         ? supabase.from('billing_time_entries').select('*').eq('client_id', filterClientId).order('date', { ascending: false }).order('created_at', { ascending: false })
@@ -90,10 +91,10 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
 
   // Load tasks when client changes in the form
   useEffect(() => {
-    if (!form.client_name) { setTasks([]); return }
-    supabase.from('tasks').select('id,title,dueDate').eq('clientName', form.client_name).not('deleted', 'is', true).order('created_at', { ascending: false })
+    if (!form.client_id || !myTenantId) { setTasks([]); return }
+    supabase.from('tasks').select('id,title,dueDate').eq('tenant_id',myTenantId).eq('client_id',form.client_id).not('deleted', 'is', true).order('created_at', { ascending: false })
       .then(({ data }) => setTasks(data || []))
-  }, [form.client_name])
+  }, [form.client_id,myTenantId])
 
   // When activity type changes, auto-fill rate from the activity's default rate
   // Non-billable activities get rate 0 automatically
@@ -107,6 +108,8 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   }, [form.activity_type, activities])
 
   function openNew() {
+    if(saveLock.current)return
+    setNoteChoice(''); requestId.current=crypto.randomUUID()
     setForm({
       ...BLANK,
       activity_type: activities.find(a=>activityKey(a.name)==='work file')?.name||'Work File',
@@ -127,6 +130,8 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   }, [newEntryRequest])
 
   function openEdit(e) {
+    if(saveLock.current)return
+    setNoteChoice(''); requestId.current=null
     setForm({
       client_id: e.client_id || '',
       client_name: e.client_name || '',
@@ -146,11 +151,16 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   }
 
   async function save() {
+    if(saveLock.current)return
+    if(!editId && !noteChoice){showToast('Choose Copy to Notes or Time Entry Only');return}
+    if(!editId && noteChoice==='copy' && !form.description.trim()){showToast('Enter a description to copy to Case Notes');return}
+    if(!editId && !form.client_id){showToast('Select a client account from the list');return}
     if (!form.client_name) { showToast('Select a client'); return }
     if (!form.activity_type.trim()) { showToast('Select an activity type'); return }
     if (!form.hours || isNaN(Number(form.hours)) || Number(form.hours) <= 0) { showToast('Enter valid hours'); return }
     if (!form.rate || isNaN(Number(form.rate)) || Number(form.rate) < 0) { showToast('Enter valid rate'); return }
 
+    saveLock.current=true
     setSaving(true)
     const payload = {
       client_id:     form.client_id || null,
@@ -161,22 +171,22 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
       date:          form.date,
       hours:         Number(form.hours),
       rate:          parseMoney(String(form.rate)),
-      amount:        Number(form.hours) * parseMoney(String(form.rate)),
       description:   form.description.trim() || null,
-      employee_name: employeeName || user?.email?.split('@')[0] || 'Staff',
       billed:        form.billed,
     }
 
-    let err
-    if (editId) {
-      ;({ error: err } = await supabase.from('billing_time_entries').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', editId))
-    } else {
-      ;({ error: err } = await supabase.from('billing_time_entries').insert([payload]))
-    }
-
-    setSaving(false)
-    if (err) { showToast('❌ ' + err.message); return }
-    showToast(editId ? '✅ Entry updated' : '✅ Time entry saved')
+    try {
+      if(editId){
+        const {data,error}=await supabase.from('billing_time_entries').update({...payload,updated_at:new Date().toISOString()}).eq('tenant_id',myTenantId).eq('id',editId).select('id').single()
+        if(error||!data)throw error||new Error('Entry not accessible')
+      }else{
+        const {data,error}=await supabase.rpc('shared_save_time_with_note',{p_entry:payload,p_request_id:requestId.current,p_copy:noteChoice==='copy'})
+        if(error||!data?.id)throw error||new Error('Save not confirmed')
+        if(data.copied)window.dispatchEvent(new CustomEvent('taxres:client-note-saved',{detail:{clientId:form.client_id,tenantId:myTenantId}}))
+      }
+    }catch(error){showToast('Could not save: '+error.message);return}
+    finally{saveLock.current=false;setSaving(false)}
+    showToast(editId?'Entry updated':noteChoice==='copy'?'Time entry and Case Note saved':'Time entry saved')
     setShowForm(false)
     setEditId(null)
     load()
@@ -456,11 +466,15 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-            <button className="btn pri" onClick={save} disabled={saving} style={{ fontSize: 13 }}>
+          {!editId && <div role="group" aria-label="Save option" style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:14}}>
+            <button type="button" className={noteChoice==='copy'?'btn pri':'btn sec'} aria-pressed={noteChoice==='copy'} disabled={saving||!form.description.trim()} onClick={()=>setNoteChoice('copy')}>Copy to Notes</button>
+            <button type="button" className={noteChoice==='only'?'btn pri':'btn sec'} aria-pressed={noteChoice==='only'} disabled={saving} onClick={()=>setNoteChoice('only')}>Time Entry Only</button>
+          </div>}
+          <div style={{ display: 'flex', gap: 8, marginTop: 14,flexWrap:'wrap' }}>
+            <button className="btn pri" onClick={save} disabled={saving||(!editId&&(!noteChoice||(noteChoice==='copy'&&!form.description.trim())||!form.client_id))} style={{ fontSize: 13 }}>
               {saving ? 'Saving…' : editId ? 'Update Entry' : 'Save Entry'}
             </button>
-            <button className="btn sec" onClick={() => { setShowForm(false); setEditId(null) }} style={{ fontSize: 13 }}>Cancel</button>
+            <button className="btn sec" disabled={saving} onClick={() => { setShowForm(false); setEditId(null) }} style={{ fontSize: 13 }}>Cancel</button>
           </div>
         </div>
       )}
