@@ -4,6 +4,12 @@
 // rewritten by the EN/ES toggle.
 
 export const EN_ES_EXTRA = {
+  'Copy to Notes': 'Copiar a notas',
+  'Time Entry Only': 'Solo registro de tiempo',
+  'Save option': 'Opción de guardado',
+  'Save Entry': 'Guardar registro',
+  'Choose Copy to Notes or Time Entry Only': 'Elija Copiar a notas o Solo registro de tiempo',
+  'Enter a description to copy to Case Notes': 'Ingrese una descripción para copiar a las notas del caso',
   // Payments / billing
   'Total Collected': 'Total cobrado',
   'Payments': 'Pagos',
