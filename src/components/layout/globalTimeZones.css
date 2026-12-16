@@ -1,0 +1,42 @@
+/* Shared CRM global clock strip is a separate flex sibling above the existing topbar.
+   Keep the topbar's search, quick-create and language bridge DOM contracts intact. */
+.shared-global-timezones {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  width: 100%;
+  min-width: 0;
+  flex: 0 0 auto;
+  background: var(--sf);
+  border-bottom: 1px solid var(--br);
+  padding: 4px 12px;
+  box-sizing: border-box;
+}
+.shared-zone-cell {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  column-gap:7px;
+  row-gap:2px;
+  min-width:0;
+  padding: 3px 5px;
+  text-align:center;
+  border-inline-end:1px solid var(--br);
+}
+.shared-zone-cell:last-child { border-inline-end:0; }
+.shared-zone-label { font-size:10px; font-weight:700; color:var(--t2); text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+.shared-zone-time { font-size:13px; font-weight:800; color:var(--tx); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.shared-zone-date { color:var(--t3); font-size:10px; white-space:nowrap;  }
+@media(max-width:900px) {
+  .shared-global-timezones { padding:4px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .shared-zone-cell { padding:3px 2px; column-gap:5px; }
+  .shared-zone-cell:nth-child(3n) { border-inline-end:0; }
+  .shared-zone-cell:nth-child(-n+3) { border-bottom:1px solid var(--br); }
+  .shared-zone-time { font-size:12px; }
+  .shared-zone-label { font-size:9px; }
+  .shared-zone-date { font-size:9px; }
+  .shared-zone-cell { display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; }
+}
+
+.shared-zone-time { min-inline-size: 7ch; }
+@media(max-width:900px){.shared-zone-cell{line-height:1.2;row-gap:1px;}}

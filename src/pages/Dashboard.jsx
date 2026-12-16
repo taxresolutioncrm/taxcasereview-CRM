@@ -34,7 +34,7 @@ const CARD_COLORS = {
   }
 
 // Hoisted to module scope: defining this inside Dashboard created a new
-// component type on every render (the clock re-renders every second), so React
+// component type on every render, so React
 // remounted every card each tick. A remount mid-drag swallowed dragend, left
 // dragIdx stuck non-null, and the stuck guard silently killed tile clicks.
 function StatCard({ card, idx, onDragStart, onDragOver, onDrop, onDragEnd, onCardClick }) {
@@ -127,8 +127,10 @@ export default function Dashboard() {
     void load()
   }, [officeTenantId])
   useEffect(() => {
-    const t = setInterval(() => setTime(new Date()), 1000)
-    return () => clearInterval(t)
+    const tick = () => setTime(new Date())
+    const t = setInterval(tick, 60000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick) }
   }, [])
 
   async function load() {
@@ -365,24 +367,8 @@ export default function Dashboard() {
     return `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${name} 👋`
   }
 
-  const fmtTime = t => t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
   const fmtDate = t => t.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
   const daysLeft = d => Math.ceil((new Date(d.dueDate) - new Date()) / 86400000)
-
-  // US time zones shown on the dashboard clock -- continental US plus
-  // Alaska and Hawaii. Each computed independently via Intl with an
-  // explicit IANA zone (not a manual UTC offset), so DST is handled
-  // automatically for the zones that observe it, same approach as the
-  // business-hours check in receive-call.
-  const US_TIMEZONES = [
-    { label: 'Eastern',  zone: 'America/New_York' },
-    { label: 'Central',  zone: 'America/Chicago' },
-    { label: 'Mountain', zone: 'America/Denver' },
-    { label: 'Pacific',  zone: 'America/Los_Angeles' },
-    { label: 'Alaska',   zone: 'America/Anchorage' },
-    { label: 'Hawaii',   zone: 'Pacific/Honolulu' },
-  ]
-  const fmtZoneTime = (t, zone) => t.toLocaleTimeString('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit', hour12: true })
 
   const isTaxAdvisor  = role === 'Tax Advisor'
   const isTaxAssociate = role === 'Tax Associate'
@@ -574,22 +560,13 @@ export default function Dashboard() {
       {/* Main dashboard content */}
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
 
-      {/* Greeting + clock */}
+      {/* Greeting */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--tx)' }}>{greeting()}</div>
           <div style={{ fontSize: 13, color: 'var(--t3)', marginTop: 2 }}>{fmtDate(time)}</div>
         </div>
-        <div className="tax-dashboard-timezones" style={{ background: 'var(--sf)', border: '1px solid var(--br)', borderRadius: 10, padding: '12px 16px' }}>
-          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            {US_TIMEZONES.map(z => (
-              <div key={z.zone} style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--t3)', textTransform: 'uppercase', letterSpacing: '.04em' }}>{z.label}</div>
-                <div style={{ fontFamily: 'monospace', fontSize: 12.5, fontWeight: 600, color: 'var(--t2)', marginTop: 2 }}>{fmtZoneTime(time, z.zone)}</div>
-              </div>
-            ))}
-          </div>
-        </div>
+
       </div>
 
       {officeDepartments.length !== 5 && <div role="status" style={{marginBottom:14,color:'var(--t2)',fontSize:13,fontWeight:700}}>{workspaceLabel(officeDepartments)}</div>}

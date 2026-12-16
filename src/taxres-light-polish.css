@@ -248,14 +248,6 @@ html.light .bdg:not(.blue):not(.bb):not(.bg):not(.ba):not(.br):not(.bc) {
 
 /* Nashville v3.1.90 follow-up: dashboard elements with hard-coded inline
    dark colors. Shared tax theme classes, exclusively active in light mode. */
-html.light .tax-dashboard-timezones {
-  background: #fff !important;
-  border: 1px solid #dbe4ee !important;
-  box-shadow: 0 6px 18px rgba(33,51,74,.06) !important;
-}
-html.light .tax-dashboard-timezones [style*="color: var(--t2)"] {
-  color: #24364c !important;
-}
 html.light .tax-dashboard-widget-title {
   color: #162338 !important;
 }
