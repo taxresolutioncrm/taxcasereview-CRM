@@ -12,6 +12,7 @@ const SPANISH_DASHBOARD_CHANGES = [
 ]
 
 const SHARED_NASHVILLE_PARITY_CHANGES = [
+  'Round 10 correction: all six global clocks retain 12-hour AM/PM display in English and Spanish, while dates and zone labels remain localized',
   'Round 10: six persistent US time zones above the shared global header; desktop six-column and mobile three-column layout, English/Spanish local dates and DST-aware times; remove redundant dashboard and local header clocks without changing header controls',
   'Round 9: editable seven-heading Log Time description template for new entries; blank template cannot be copied, recording choice resets on edits, historical descriptions preserved and client switching clears new-entry notes; Round 8 atomic private note save unchanged',
   'Public TaxRes demo booking displays the final approved navy-to-mint logo with original wordmark and centered tagline; existing office branding and booking routing unchanged',
@@ -408,9 +409,9 @@ const FORMACORP_VAULT_FIX_CHANGES = [
 ]
 
 const DEFAULT_RELEASE = {
-  version: '3.2.206',
+  version: '3.2.207',
   releasedAt: 'Pending production deployment',
-  title: 'TaxRes 3.2.206 — Shared Tax CRM',
+  title: 'TaxRes 3.2.207 — Shared Tax CRM',
   changes: [
       'RomyLabs Admin Portal communications: unread missed calls are acknowledged per administrator on the server, so the badge clears across refresh, sign-out and devices while call history is preserved',
       'RomyLabs call recordings: longer complete recordings replace short partial ones, outbound recordings register a verified callback, files are stored privately and failures are reported instead of silently shown as successful',
