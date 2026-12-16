@@ -16,8 +16,8 @@ for(const instant of ['2026-01-15T18:00:00Z','2026-07-15T18:00:00Z','2026-07-15T
   const now=new Date(instant)
   const en=formatUSZone(now,zone,'en').time
   const es=formatUSZone(now,zone,'es').time
-  assert.equal(es.match(/\d{1,2}:\d{2}/)?.[0],en.match(/\d{1,2}:\d{2}/)?.[0])
-  assert.match(es,/\b[ap]\.?\s*m\.?/i)
+  assert.equal(es,en,'Language switching must preserve the entire clock string, including uppercase AM/PM')
+  assert.match(es,/^\d{1,2}:\d{2} (AM|PM)$/)
  }
 }
 assert.deepEqual(US_TIME_ZONES.map(z=>z[1]),['Este','Central','Montaña','Pacífico','Alaska','Hawái'])
