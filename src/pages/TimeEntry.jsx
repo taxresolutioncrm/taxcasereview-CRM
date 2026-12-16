@@ -53,7 +53,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   const [clientSearch, setClientSearch] = useState(filterClient)
   const [showClientDrop, setShowClientDrop] = useState(false)
 
-  function fld(k, v) { setForm(f => ({ ...f, [k]: v })); if (['description','client_id','client_name','activity_type'].includes(k)) setNoteChoice('') }
+  function fld(k, v) { setForm(f => k==='client_id' && f.client_id!==v ? {...f, [k]:v,task_id:'',task_title:'',description:!editId&&f.client_id?DESCRIPTION_TEMPLATE:f.description} : ({ ...f, [k]: v })); if (['description','client_id','client_name','activity_type'].includes(k)) setNoteChoice('') }
 
   const load = useCallback(async () => {
     const [{ data: ents }, { data: acts }, { data: cls }] = await Promise.all([
@@ -391,7 +391,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
                 {showClientDrop && clientFiltered.length > 0 && (
                   <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 8, zIndex: 50, maxHeight: 200, overflowY: 'auto', marginTop: 2 }}>
                     {clientFiltered.map(c => (
-                      <div key={c.id} onMouseDown={e => { e.preventDefault(); setNoteChoice(''); setForm(f=>({...f,client_id:c.id,client_name:c.name,task_id:'',task_title:'',description:!editId&&f.client_id&&f.client_id!==c.id?DESCRIPTION_TEMPLATE:f.description})); setClientSearch(c.name); setShowClientDrop(false) }}
+                      <div key={c.id} onMouseDown={e => { e.preventDefault(); fld('client_id', c.id); fld('client_name', c.name); setClientSearch(c.name); setShowClientDrop(false) }}
                         style={{ padding: '9px 12px', cursor: 'pointer', fontSize: 13, color: 'var(--tx)' }}
                         onMouseEnter={e => e.target.style.background = 'var(--s3)'}
                         onMouseLeave={e => e.target.style.background = ''}>
