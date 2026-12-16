@@ -1,3 +1,4 @@
+import { activeSidebarSection } from '../../lib/activeSidebarSection'
 import { Fragment, useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
@@ -192,15 +193,8 @@ export default function Sidebar({ onChatUnreadChange, chatPanelOpen = false } = 
     }
   }, [showReleaseNotes])
 
-  // Determine which section contains the active route
-  function activeSection() {
-    const p = location.pathname
-    for (const s of visibleSections) {
-      if (s.always) continue
-      if (s.items.some(i => i.path !== '/' && (p === i.path || p.startsWith(i.path + '/')))) return s.key
-    }
-    return null
-  }
+  // Derived from the current department-filtered navigation, without changing access checks.
+  const activeSectionKey = activeSidebarSection(location.pathname, visibleSections)
 
   const [workPermissions, setWorkPermissions] = useState({tasks:false,esign:false})
   useEffect(()=>{
@@ -242,13 +236,13 @@ export default function Sidebar({ onChatUnreadChange, chatPanelOpen = false } = 
     return () => window.removeEventListener('shared-sales-access-changed', handleSalesAccessChanged)
   }, [myTenantId, user?.email])
 
-  const [openKey, setOpenKey] = useState('clientwork')
+  const [openKey, setOpenKey] = useState(() => activeSectionKey)
 
-  // Auto-open the section that contains the active page on navigation
+  // Only route or resolved section changes reset the accordion; manual toggles persist.
+  // Home and always-visible Overview routes have no matching accordion.
   useEffect(() => {
-    const active = activeSection()
-    if (active) setOpenKey(active)
-  }, [location.pathname])
+    setOpenKey(activeSectionKey)
+  }, [location.pathname, activeSectionKey])
 
   // On mobile the sidebar renders as a slide-in drawer (toggled by the
   // hamburger button in TopBar) instead of always-visible -- close it
@@ -737,7 +731,7 @@ export default function Sidebar({ onChatUnreadChange, chatPanelOpen = false } = 
       {officeDepartments.length !== 5 && <div aria-label="Active office departments" style={{fontSize:11,fontWeight:800,color:'var(--t2)',padding:'10px 15px 4px'}}>{workspaceLabel(officeDepartments)} Workspace</div>}
       {visibleSections.map(section => {
         const isOpen = section.always || openKey === section.key
-        const hasActive = !section.always && section.items.some(i => i.path !== '/' && location.pathname.startsWith(i.path))
+        const hasActive = activeSectionKey === section.key
 
         const sectionAlertCount = section.items.reduce((sum, item) => {
           if (!item.badge) return sum
