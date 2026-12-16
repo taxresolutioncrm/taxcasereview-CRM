@@ -71,7 +71,6 @@ assert(dashboardSource.includes("className={String(val ?? '').length > 11 ? 'tax
 assert(dashboardSource.includes("title={String(val ?? '—')}"),'Financial amounts must remain retrievable in full')
 assert(dashboardSource.includes("overflow: 'visible'"),'KPI amounts must not be clipped by inline styles')
 for(const cls of [
- 'tax-dashboard-timezones',
  'tax-dashboard-widget-title',
  'tax-dashboard-tas-skeleton',
  'tax-dashboard-tas-entry',
@@ -85,10 +84,13 @@ for(const cls of [
 }
 assert(!dashboardSource.includes('onMouseEnter={e => e.currentTarget.style.background='),
   'Direct inline hover mutations would override the light-theme IRS widget')
-for(const zone of ['Eastern','Central','Mountain','Pacific','Alaska','Hawaii']) {
-  assert(dashboardSource.includes("label: '"+zone+"'"),'Clock zone lost: '+zone)
-}
-assert(dashboardSource.includes('setInterval(() => setTime(new Date()), 1000)'),'Live timezone clock update removed')
+const globalClock=read('src/components/layout/GlobalTimeZoneStrip.jsx')
+const globalZones=read('src/lib/globalTimeZones.js')
+const globalCss=read('src/components/layout/globalTimeZones.css')
+for(const zone of ['Eastern','Central','Mountain','Pacific','Alaska','Hawaii']) assert(globalZones.includes('"'+zone+'"'),'Clock zone lost: '+zone)
+assert(globalClock.includes('setInterval(tick, 1000)'),'Live timezone clock update removed')
+assert(globalCss.includes('background: var(--sf)') && globalCss.includes('color:var(--tx)'),'Global clocks must use both theme surfaces')
+assert(!dashboardSource.includes('tax-dashboard-timezones'),'Duplicate dashboard clocks must remain removed')
 assert(dashboardSource.includes('tasFeeds.map((item, i)'),'Taxpayer Advocate feed integration removed')
 assert(dashboardSource.includes('CRM_TIPS[tipIdx].tip'),'Rotating tip text removed')
 assert(dashboardSource.includes('setTipIdx(i =>') && dashboardSource.includes('Previous CRM tip') && dashboardSource.includes('Next CRM tip'),'Accessible tip navigation missing')

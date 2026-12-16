@@ -6,6 +6,7 @@ import { useFirm } from '../../lib/useFirm'
 import { isSoundEnabled, setSoundEnabled, playSound } from '../../lib/notifySound'
 import { applyDocumentLanguage, getStoredLanguage, storeLanguage } from '../../lib/i18n'
 import GlobalSearch from '../GlobalSearch'
+import GlobalTimeZoneStrip from './GlobalTimeZoneStrip'
 import { usesMobileParity } from '../../lib/mobileParityTenants'
 
 const PAGE_TITLES = {
@@ -55,8 +56,6 @@ export default function TopBar({ onNew }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { searchQ, setSearchQ, mobileNavOpen, setMobileNavOpen, myTenantId } = useApp()
-  const [clock, setClock] = useState('')
-  const [dateStr, setDateStr] = useState('')
   const [open, setOpen] = useState(false)
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const mobileSearchRef = useRef(null)
@@ -83,16 +82,10 @@ export default function TopBar({ onNew }) {
   const title = PAGE_TITLES[location.pathname] || (usesMobileParity(myTenantId) ? PAGE_TITLES['/' + location.pathname.split('/')[1]] : null) || 'Tax Resolution CRM'
 
   useEffect(() => {
-    const tick = () => {
-      const d = new Date()
-      const locale = language === 'es' ? 'es-US' : 'en-US'
-      setClock(d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: language !== 'es' }))
-      setDateStr(d.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' }))
-    }
-    tick()
-    const t = setInterval(tick, 1000)
-    return () => clearInterval(t)
-  }, [language])
+    const syncLanguage = () => setLanguageState(getStoredLanguage())
+    window.addEventListener('taxres-language-change', syncLanguage)
+    return () => window.removeEventListener('taxres-language-change', syncLanguage)
+  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -212,6 +205,8 @@ export default function TopBar({ onNew }) {
     : null
 
   return (
+    <>
+    <GlobalTimeZoneStrip language={language} />
     <div className={`topbar${mobileSearchOpen ? ' mobile-search-active' : ''}`} style={{ position: 'relative' }}>
       <button
         className="hamburger-btn"
@@ -265,8 +260,6 @@ export default function TopBar({ onNew }) {
       >
         {dark ? '☀️' : '🌙'}
       </button>
-      <span className="topbar-datestr" style={{ fontSize: 12, color: 'var(--t3)', whiteSpace: 'nowrap' }}>{dateStr}</span>
-      <span className="topbar-clock">{clock}</span>
 
       <div className="topbar-create-controls" style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
         {usesMobileParity(myTenantId) && <button type="button" className="mobile-search-toggle" aria-label={mobileSearchOpen ? 'Close search' : 'Search clients, cases, and leads'} aria-expanded={mobileSearchOpen}
@@ -280,5 +273,6 @@ export default function TopBar({ onNew }) {
 
       {newDrawer}
     </div>
+    </>
   )
 }
