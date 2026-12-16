@@ -10,3 +10,6 @@ assert.equal(PRODUCT_BOOKING_CONFIGS.taxres_crm.appleIcon,'/taxres-public-apple-
 assert.match(readFileSync('index.html','utf8'),/id="app-favicon" rel="icon" type="image\/x-icon" href="\/taxres-public-favicon.ico"/);
 assert.match(readFileSync('src/pages/BookAppointment.jsx','utf8'),/productCfg\.appleIcon\|\|productCfg\.favicon/);
 console.log('PASS marketing and booking favicon asset identity');
+
+assert.equal(PRODUCT_BOOKING_CONFIGS.taxres_crm.logo,'/taxres-public-booking-logo.png');
+assert.equal(hash('public/taxres-public-booking-logo.png'),'29326d05180345b794b75350c0bc548b514a080f');

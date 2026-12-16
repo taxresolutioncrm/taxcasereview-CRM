@@ -12,6 +12,7 @@ const SPANISH_DASHBOARD_CHANGES = [
 ]
 
 const SHARED_NASHVILLE_PARITY_CHANGES = [
+  'Public TaxRes demo booking displays the final approved navy-to-mint logo with original wordmark and centered tagline; existing office branding and booking routing unchanged',
   'Round 8: choose Copy to Notes or Time Entry Only before saving new billing time; atomic private case note, authenticated employee attribution and duplicate-safe retry; existing edits do not create notes; exact-ID refresh preserves legacy unlinked notes without constructing raw filter expressions',
   'Critical: restore client access with stable data router supporting mandatory account documentation navigation blocker; preserve existing route tree',
   'Calendar: restore authorized platform administrator appointment creation when no employee membership name is present; retain tenant and RLS enforcement',
@@ -405,9 +406,9 @@ const FORMACORP_VAULT_FIX_CHANGES = [
 ]
 
 const DEFAULT_RELEASE = {
-  version: '3.2.203',
+  version: '3.2.204',
   releasedAt: 'Pending production deployment',
-  title: 'TaxRes 3.2.203 — Shared Tax CRM',
+  title: 'TaxRes 3.2.204 — Shared Tax CRM',
   changes: [
       'RomyLabs Admin Portal communications: unread missed calls are acknowledged per administrator on the server, so the badge clears across refresh, sign-out and devices while call history is preserved',
       'RomyLabs call recordings: longer complete recordings replace short partial ones, outbound recordings register a verified callback, files are stored privately and failures are reported instead of silently shown as successful',
