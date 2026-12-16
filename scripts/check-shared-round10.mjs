@@ -11,7 +11,15 @@ assert.equal(formatUSZone(new Date('2026-11-01T05:59:00Z'),'America/New_York').t
 assert.equal(formatUSZone(new Date('2026-11-01T06:00:00Z'),'America/New_York').time,'1:00 AM')
 assert.match(formatUSZone(new Date('2026-07-15T04:01:00Z'),'Pacific/Honolulu').date,/Jul 14/)
 assert.match(formatUSZone(new Date('2026-07-15T04:01:00Z'),'America/New_York').date,/Jul 15/)
-assert.match(formatUSZone(new Date('2026-07-15T18:00:00Z'),'America/New_York','es').time,/14:00/)
+for(const instant of ['2026-01-15T18:00:00Z','2026-07-15T18:00:00Z','2026-07-15T04:01:00Z']) {
+ for(const [, , zone] of US_TIME_ZONES) {
+  const now=new Date(instant)
+  const en=formatUSZone(now,zone,'en').time
+  const es=formatUSZone(now,zone,'es').time
+  assert.equal(es.match(/\d{1,2}:\d{2}/)?.[0],en.match(/\d{1,2}:\d{2}/)?.[0])
+  assert.match(es,/\b[ap]\.?\s*m\.?/i)
+ }
+}
 assert.deepEqual(US_TIME_ZONES.map(z=>z[1]),['Este','Central','Montaña','Pacífico','Alaska','Hawái'])
 const read=p=>readFileSync(p,'utf8')
 const top=read('src/components/layout/TopBar.jsx'),clock=read('src/components/layout/GlobalTimeZoneStrip.jsx'),css=read('src/components/layout/globalTimeZones.css'),dash=read('src/pages/Dashboard.jsx'),app=read('src/App.jsx'),shell=read('src/index.css')
