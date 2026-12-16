@@ -12,6 +12,7 @@ import { useApp } from '../context/AppContext'
 import { FIRM } from '../lib/firmBranding'
 import { parseMoney, formatMoney } from '../lib/money'
 import BillingProductivity from './BillingProductivity'
+import { DESCRIPTION_TEMPLATE, hasDescriptionContent, descriptionForSave } from '../lib/timeEntryDescription'
 
 const EXTRA_ACTIVITIES=['Work File','Fax to IRS','Fax to State','Fax to RO','Created Labels','Resolution Search','BookWIP','Emailing Client','Resolution Documents','Financial Analysis','Added to Calendar']
 const activityKey=v=>String(v||'').trim().toLowerCase()
@@ -52,7 +53,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   const [clientSearch, setClientSearch] = useState(filterClient)
   const [showClientDrop, setShowClientDrop] = useState(false)
 
-  function fld(k, v) { setForm(f => ({ ...f, [k]: v })) }
+  function fld(k, v) { setForm(f => k==='client_id' && f.client_id!==v ? {...f, [k]:v,task_id:'',task_title:'',description:!editId&&f.client_id?DESCRIPTION_TEMPLATE:f.description} : ({ ...f, [k]: v })); if (['description','client_id','client_name','activity_type'].includes(k)) setNoteChoice('') }
 
   const load = useCallback(async () => {
     const [{ data: ents }, { data: acts }, { data: cls }] = await Promise.all([
@@ -71,6 +72,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   }, [filterClient, filterClientId])
 
   useEffect(() => { load() }, [load])
+  useEffect(()=>{ if(!saveLock.current){setShowForm(false);setEditId(null);setNoteChoice('');setForm({...BLANK});setClientSearch(filterClient);setShowClientDrop(false)} },[filterClientId])
   const [autoSessions,setAutoSessions]=useState([])
   useEffect(()=>{
     if(!filterClientId) {setAutoSessions([]);return}
@@ -112,6 +114,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
     setNoteChoice(''); requestId.current=crypto.randomUUID()
     setForm({
       ...BLANK,
+      description: DESCRIPTION_TEMPLATE,
       activity_type: activities.find(a=>activityKey(a.name)==='work file')?.name||'Work File',
       client_id: filterClientId || '',
       client_name: filterClient || '',
@@ -153,7 +156,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
   async function save() {
     if(saveLock.current)return
     if(!editId && !noteChoice){showToast('Choose Copy to Notes or Time Entry Only');return}
-    if(!editId && noteChoice==='copy' && !form.description.trim()){showToast('Enter a description to copy to Case Notes');return}
+    if(!editId && noteChoice==='copy' && !hasDescriptionContent(form.description)){showToast('Enter a description to copy to Case Notes');return}
     if(!editId && !form.client_id){showToast('Select a client account from the list');return}
     if (!form.client_name) { showToast('Select a client'); return }
     if (!form.activity_type.trim()) { showToast('Select an activity type'); return }
@@ -171,7 +174,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
       date:          form.date,
       hours:         Number(form.hours),
       rate:          parseMoney(String(form.rate)),
-      description:   form.description.trim() || null,
+      description:   descriptionForSave(form.description, !!editId),
       billed:        form.billed,
     }
 
@@ -375,13 +378,13 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
           <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--tx)', marginBottom: 14 }}>
             {editId ? '✏️ Edit Time Entry' : '⏱️ Log Time'}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 10 }}>
 
             {/* Client */}
             {!filterClientId && (
               <div style={{ gridColumn: '1/-1', position: 'relative' }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--t3)', display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '.05em' }}>Client *</label>
-                <input value={clientSearch} onChange={e => { setClientSearch(e.target.value); fld('client_name', e.target.value); fld('client_id', ''); setShowClientDrop(true) }}
+                <input value={clientSearch} onChange={e => { setClientSearch(e.target.value); setNoteChoice(''); setForm(f=>({...f,client_name:e.target.value,client_id:'',task_id:'',task_title:'',description:editId?f.description:(f.client_id?DESCRIPTION_TEMPLATE:f.description)})); setShowClientDrop(true) }}
                   onFocus={() => { if (!form.client_id) setShowClientDrop(true) }} onBlur={() => setShowClientDrop(false)}
                   placeholder="Search clients…"
                   style={{ width: '100%', padding: '8px 10px', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 7, color: 'var(--tx)', fontSize: 13, boxSizing: 'border-box' }} />
@@ -410,7 +413,7 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
             {/* Activity Type */}
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--t3)', display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '.05em' }}>Activity Type *</label>
-              <select value={customActivity?'__custom__':form.activity_type} onChange={e=>{const value=e.target.value;setCustomActivity(value==='__custom__');const act=activities.find(a=>activityKey(a.name)===activityKey(value));setForm(f=>({...f,activity_type:value==='__custom__'?'':value,rate:act?(act.non_billable?'0':String(act.default_rate)):'',billed:!!act?.non_billable}))}}
+              <select value={customActivity?'__custom__':form.activity_type} onChange={e=>{const value=e.target.value;setCustomActivity(value==='__custom__');setNoteChoice('');const act=activities.find(a=>activityKey(a.name)===activityKey(value));setForm(f=>({...f,activity_type:value==='__custom__'?'':value,rate:act?(act.non_billable?'0':String(act.default_rate)):'',billed:!!act?.non_billable}))}}
                 style={{ width: '100%', padding: '8px 10px', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 7, color: 'var(--tx)', fontSize: 13, boxSizing: 'border-box' }}>
                 <option value="">Select activity…</option>
                 {activityOptions.map(a => <option key={a.id} value={a.name}>{a.name}{a.manual?' — Manual rate':a.non_billable ? ' — NON-BILLABLE' : ` (${Number(a.default_rate).toFixed(0)}/hr)`}</option>)}
@@ -461,20 +464,20 @@ export default function TimeEntry({ clientId, clientName, embed = false, newEntr
             {/* Description */}
             <div style={{ gridColumn: '1/-1' }}>
               <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--t3)', display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '.05em' }}>Description</label>
-              <textarea value={form.description} onChange={e => fld('description', e.target.value)} rows={2} placeholder="What did you work on?"
+              <textarea value={form.description} onChange={e => fld('description', e.target.value)} rows={editId ? 2 : 13} aria-label="Time entry description" placeholder="What did you work on?"
                 style={{ width: '100%', padding: '8px 10px', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 7, color: 'var(--tx)', fontSize: 13, boxSizing: 'border-box', resize: 'vertical' }} />
             </div>
           </div>
 
           {!editId && <div role="group" aria-label="Save option" style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:14}}>
-            <button type="button" className={noteChoice==='copy'?'btn pri':'btn sec'} aria-pressed={noteChoice==='copy'} disabled={saving||!form.description.trim()} onClick={()=>setNoteChoice('copy')}>Copy to Notes</button>
+            <button type="button" className={noteChoice==='copy'?'btn pri':'btn sec'} aria-pressed={noteChoice==='copy'} disabled={saving||!hasDescriptionContent(form.description)||!form.client_id} onClick={()=>setNoteChoice('copy')}>Copy to Notes</button>
             <button type="button" className={noteChoice==='only'?'btn pri':'btn sec'} aria-pressed={noteChoice==='only'} disabled={saving} onClick={()=>setNoteChoice('only')}>Time Entry Only</button>
           </div>}
           <div style={{ display: 'flex', gap: 8, marginTop: 14,flexWrap:'wrap' }}>
-            <button className="btn pri" onClick={save} disabled={saving||(!editId&&(!noteChoice||(noteChoice==='copy'&&!form.description.trim())||!form.client_id))} style={{ fontSize: 13 }}>
+            <button className="btn pri" onClick={save} disabled={saving||(!editId&&(!noteChoice||(noteChoice==='copy'&&!hasDescriptionContent(form.description))||!form.client_id))} style={{ fontSize: 13 }}>
               {saving ? 'Saving…' : editId ? 'Update Entry' : 'Save Entry'}
             </button>
-            <button className="btn sec" disabled={saving} onClick={() => { setShowForm(false); setEditId(null) }} style={{ fontSize: 13 }}>Cancel</button>
+            <button className="btn sec" disabled={saving} onClick={() => { setShowForm(false); setEditId(null); setNoteChoice(''); setForm({...BLANK}) }} style={{ fontSize: 13 }}>Cancel</button>
           </div>
         </div>
       )}
