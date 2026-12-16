@@ -26,7 +26,7 @@ export const PRODUCT_BOOKING_CONFIGS = {
   taxres_crm: {
     key:           'taxres_crm',
     name:          'TaxRes CRM',
-    logo:          '/taxrescrm-logo.png',
+    logo:          '/taxres-public-booking-logo.png',
     favicon:       '/taxres-public-favicon.ico',
     appleIcon:     '/taxres-public-apple-touch.png',
     logoAlt:       'TaxRes CRM',
