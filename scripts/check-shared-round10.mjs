@@ -32,3 +32,5 @@ assert.ok(css.includes('repeat(6,minmax(0,1fr))')&&css.includes('repeat(3,minmax
 assert.ok(app.indexOf('<TopBar onNew={handleNew} />')<app.indexOf('<div className="page-content">'))
 assert.match(shell,/\.page-content\s*\{[^}]*overflow-y: auto/)
 console.log('PASS Round 10: six winter/summer clocks, DST, date rollover, Spanish, shell and header source contracts')
+
+assert.ok(css.includes('grid-template-columns:minmax(0,1fr) auto')&&css.includes('padding: 2px 8px')&&css.includes('@container (max-width:720px)'),'Compact clock layout and narrow-header fallback must remain')
