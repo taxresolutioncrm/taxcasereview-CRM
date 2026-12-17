@@ -31,11 +31,11 @@ export default function Reports() {
   const { departments: officeDepartments } = useOfficeWorkspace(myTenantId || FIRM.tenantId)
   const reportDepartment = { taxreturns:'preparation', formacorp:'formation', books:'bookkeeping', cases:'resolution' }
   const visibleTabs = TABS.filter(item => !reportDepartment[item.key] || officeDepartments.includes(reportDepartment[item.key]))
+  const navigate = useNavigate()
+  const [tab, setTab] = useState('overview')
   useEffect(() => {
     if (!visibleTabs.some(item => item.key === tab)) setTab('overview')
   }, [officeDepartments, tab])
-  const navigate = useNavigate()
-  const [tab, setTab] = useState('overview')
   const [loading, setLoading] = useState(true)
   const [dateRange, setDateRange] = useState('all')
   const [data, setData] = useState({
