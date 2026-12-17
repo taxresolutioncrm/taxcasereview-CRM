@@ -17,8 +17,10 @@ export default function GlobalTimeZoneStrip({ language }) {
         const label = language === 'es' ? es : en
         const {time,date} = formatUSZone(now,zone,language)
         return <div className="shared-zone-cell" key={zone} title={label + ' · ' + date}>
-          <span className="shared-zone-label">{label}</span>
-          <time dateTime={now.toISOString()} className="shared-zone-time">{time}</time>
+          <div className="shared-zone-heading">
+            <span className="shared-zone-label">{label}</span>
+            <time dateTime={now.toISOString()} className="shared-zone-time">{time}</time>
+          </div>
           <span className="shared-zone-date">{date}</span>
         </div>
       })}

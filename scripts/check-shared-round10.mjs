@@ -33,4 +33,8 @@ assert.ok(app.indexOf('<TopBar onNew={handleNew} />')<app.indexOf('<div classNam
 assert.match(shell,/\.page-content\s*\{[^}]*overflow-y: auto/)
 console.log('PASS Round 10: six winter/summer clocks, DST, date rollover, Spanish, shell and header source contracts')
 
-assert.ok(css.includes('grid-template-columns:minmax(0,1fr) auto')&&css.includes('padding: 2px 8px')&&css.includes('@container (max-width:720px)'),'Compact clock layout and narrow-header fallback must remain')
+assert.ok(clock.includes('className="shared-zone-heading"'),'Label and time must share a centered group')
+assert.match(css,/\.shared-zone-heading\s*\{[^}]*justify-content:center/)
+assert.match(css,/\.shared-zone-cell\s*\{[^}]*align-items:center/)
+assert.ok(css.includes('padding:3px 8px')&&css.includes('@container (max-width:820px)'),'Compact padding and narrow-header fallback must remain')
+assert.ok(!css.includes('justify-self:end'),'Clock label must not drift to the right edge')
