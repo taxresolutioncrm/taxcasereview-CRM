@@ -12,6 +12,7 @@ const SPANISH_DASHBOARD_CHANGES = [
 ]
 
 const SHARED_NASHVILLE_PARITY_CHANGES = [
+  'Reports: initialize selected report tab before evaluating effect dependencies to prevent render-time crash; existing report permissions and queries unchanged',
   'Center each compact clock label/time group directly above its date; retain evenly spaced six-zone columns and improve legibility without expanding to three desktop rows',
   'Compact global time zone strip: place labels beside times with dates below on wide headers, reduce vertical padding, retain six zones and responsive mobile layout',
   'Round 11: Home opens with all accordion sections collapsed; direct routes select their matching section and returning Home closes it. Preserve Recent Clients, mobile navigation and identical uppercase AM/PM in both languages',
@@ -413,9 +414,9 @@ const FORMACORP_VAULT_FIX_CHANGES = [
 ]
 
 const DEFAULT_RELEASE = {
-  version: '3.2.211',
+  version: '3.2.212',
   releasedAt: 'Pending production deployment',
-  title: 'TaxRes 3.2.211 — Shared Tax CRM',
+  title: 'TaxRes 3.2.212 — Shared Tax CRM',
   changes: [
       'RomyLabs Admin Portal communications: unread missed calls are acknowledged per administrator on the server, so the badge clears across refresh, sign-out and devices while call history is preserved',
       'RomyLabs call recordings: longer complete recordings replace short partial ones, outbound recordings register a verified callback, files are stored privately and failures are reported instead of silently shown as successful',
