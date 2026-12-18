@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+// Round 13 deployment sync: shared TCR, TaxRes and Centurion document navigation only.
 export default function DocumentPreviewNavigation({index,count,onStep,scopeLabel='',translate=(en,es)=>document.documentElement.lang?.startsWith('es')?es:en}) {
   const touch=useRef(null)
   const previous=index>0
