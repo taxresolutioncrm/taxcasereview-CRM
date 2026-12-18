@@ -215,7 +215,17 @@ serve(async (req) => {
       }), { headers:{...corsHeaders,'Content-Type':'application/json'} })
     }
 
+    if (![trafficJson, queryJson, pageJson].every(payload => Array.isArray(payload?.d))) throw new Error('Bing returned an unexpected reporting response')
     const traffic = rows(trafficJson)
+    // Report the provider-returned interval rather than implying an unrequested 28-day filter.
+    const dates = traffic.map((row:any) => {
+      const value = String(row?.Date || row?.date || '')
+      const ms = value.match(/\/Date\((-?\d+)(?:[+-]\d+)?\)\//)
+      const parsed = ms ? Number(ms[1]) : Date.parse(value)
+      return Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(0,10) : null
+    }).filter(Boolean).sort()
+    const rangeStart = dates.length === traffic.length && dates.length ? dates[0] : null
+    const rangeEnd = dates.length === traffic.length && dates.length ? dates[dates.length-1] : null
     const queryAgg = aggregateBy(rows(queryJson), ['Query','query'])
     const pageAgg = aggregateBy(rows(pageJson), ['Query','Url','url'])
 
@@ -232,6 +242,7 @@ serve(async (req) => {
       connected:true,
       product_key:productKey,
       siteUrl,
+      rangeStart, rangeEnd,
       clicks,
       impressions,
       ctr,
