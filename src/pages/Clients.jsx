@@ -1,3 +1,4 @@
+import DocumentPreviewNavigation from '../components/DocumentPreviewNavigation'
 import { createPortal } from 'react-dom'
 import Fax from './Fax'
 import { validateFile } from '../lib/uploadUtils'
@@ -922,11 +923,11 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     if (stored.startsWith('https://')) return stored
     throw new Error('Document record has no accessible file reference; original signed file must be reattached')
   }
-  async function selectPreview(doc) {
+  async function selectPreview(doc, keepExpanded = false) {
     const requestId = ++previewSequence.current
     setSelectedDoc(doc)
     setPreviewUrl('')
-    setPreviewExpanded(false)
+    if (!keepExpanded) setPreviewExpanded(false)
     setPreviewLoading(true)
     try {
       if (!tenantId || String(doc.tenant_id) !== String(tenantId) ||
@@ -1552,6 +1553,12 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
     : folder.startsWith('custom:') ? docs.filter(d=>d.client_document_folder_id===folder.slice(7))
     : (byFolder[folder] || [])
   const visible=searching?searchClientDocuments(docs,customFolders,docSearch,tenantId,clientId):folderVisible
+  const navigationDocs = visible.filter(d => String(d.tenant_id) === String(tenantId) && String(d.client_id) === String(clientId))
+  const navigationIndex = navigationDocs.findIndex(d => d.id === selectedDoc?.id)
+  function stepDocument(delta) {
+    const target = navigationIndex >= 0 && navigationDocs[navigationIndex + delta]
+    if (target) selectPreview(target, true)
+  }
 
   return (
     <div className="card" style={{padding:0,overflow:'hidden',minWidth:0}}>
@@ -1728,7 +1735,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         </div>
         <div data-testid="client-docs-preview" style={{minWidth:0,minHeight:0,overflow:'hidden',display:'flex',flexDirection:'column',background:'var(--s2)'}}>
           {!selectedDoc?<div style={{padding:30,color:'var(--t3)'}}>Select a document to preview</div>:<>
-            <div style={{padding:10,display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+            <div style={{padding:10,display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',flexShrink:0}}>
               <strong title={selectedDoc.file_name||selectedDoc.name} style={{flex:1,minWidth:160,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{selectedDoc.file_name||selectedDoc.name}</strong>
               {(selectedDoc.storage_path || selectedDoc.file_url) && <button className="btn sec" type="button" style={{fontSize:10,padding:'5px 8px'}} onClick={()=>setFaxIntent({documentId:selectedDoc.id,clientId,clientName})}>📠 Fax Document</button>}
               <button className="btn sec" type="button" style={{fontSize:10,padding:"4px 8px"}} onClick={()=>setPreviewExpanded(true)}>Expand Preview ⛶</button>
@@ -1738,6 +1745,7 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
               <button type="button" onClick={()=>delDoc(selectedDoc)} style={{fontSize:10,padding:"4px 8px",color:"var(--bad)",background:"rgba(239,68,68,.12)",border:"1px solid rgba(239,68,68,.3)",borderRadius:6}}>Delete</button>
             </div>
             {docAiSummaries[String(selectedDoc.id)] && <div style={{padding:10,fontSize:12,maxHeight:130,overflowY:"auto"}}><strong>✦ AI Summary</strong><div>{docAiSummaries[String(selectedDoc.id)]}</div></div>}
+            <DocumentPreviewNavigation index={navigationIndex} count={navigationDocs.length} onStep={stepDocument} translate={docTr} />
             <div style={{flex:1,minHeight:0,overflow:'auto',background:'#e5e7eb'}}>{previewFrame()}</div>
           </>}
         </div>
@@ -1747,13 +1755,14 @@ export function ClientDocs({ clientId, clientName, tenantId, supabase, showToast
         <div role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setPreviewExpanded(false)}}
           style={{position:'fixed',inset:0,zIndex:10000,display:'flex',alignItems:'center',justifyContent:'center',padding:18,background:'rgba(4,10,22,.78)'}}>
           <div role="dialog" aria-modal="true" aria-label="Expanded document preview" style={{width:'min(1200px,96vw)',height:'min(900px,94vh)',display:'flex',flexDirection:'column',background:'var(--sf)',borderRadius:12,overflow:'hidden'}}>
-            <div style={{padding:12,display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+            <div style={{padding:12,display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',flexShrink:0}}>
               <strong style={{flex:1,minWidth:150,overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{selectedDoc.file_name||selectedDoc.name}</strong>
               {(selectedDoc.storage_path || selectedDoc.file_url) && <button className="btn sec" type="button" style={{fontSize:11,padding:'5px 8px'}} onClick={()=>setFaxIntent({documentId:selectedDoc.id,clientId,clientName})}>📠 Fax Document</button>}
               <button className="btn sec" type="button" onClick={()=>openClientDoc(selectedDoc)}>Open in New Window ↗</button>
               <button className="btn sec" type="button" onClick={()=>downloadPreview(selectedDoc)}>Download</button>
               <button aria-label="Close expanded preview" className="btn sec" type="button" onClick={()=>setPreviewExpanded(false)}>✕</button>
             </div>
+            <DocumentPreviewNavigation index={navigationIndex} count={navigationDocs.length} onStep={stepDocument} translate={docTr} />
             <div style={{flex:1,minHeight:0,overflow:'auto',background:'#e5e7eb'}}>{previewFrame()}</div>
           </div>
         </div>, document.body

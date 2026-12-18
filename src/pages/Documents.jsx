@@ -1,3 +1,4 @@
+import DocumentPreviewNavigation from '../components/DocumentPreviewNavigation'
 import DeleteConfirmModal from '../components/DeleteConfirmModal'
 import { logActivity, getActor } from '../lib/activityLog'
 import { useState, useEffect, useRef } from 'react'
@@ -72,6 +73,7 @@ export default function Documents() {
   const [uploader,setUploader] = useState('')
   const [loadingDocs,setLoadingDocs] = useState(true)
   const [docError,setDocError] = useState('')
+  const previewRequest = useRef(0)
   const requestRef = useRef(0)
   const tenantRef = useRef(myTenantId)
   const cutoff = () => { const d=new Date(); d.setDate(d.getDate()-7); return d.toISOString() }
@@ -97,7 +99,7 @@ export default function Documents() {
 
   const ALL_FOLDERS = [...(Array.isArray(ROOT_FOLDERS) ? ROOT_FOLDERS : []), ...customFolders]
 
-  useEffect(() => { tenantRef.current=myTenantId; ++requestRef.current; setDocs([]); setDocTotal(0); setCardPreviewUrls({}); setPeople([]); setPreviewDoc(null); setDocPage(0); if(myTenantId) loadReferenceData() }, [myTenantId])
+  useEffect(() => { tenantRef.current=myTenantId; ++requestRef.current; setDocs([]); setDocTotal(0); setCardPreviewUrls({}); setPeople([]); ++previewRequest.current; setPreviewUrl(''); setPreviewLoading(false); setPreviewDoc(null); setDocPage(0); if(myTenantId) loadReferenceData() }, [myTenantId])
   useEffect(() => { setDocPage(0) }, [clientFilter, folder, search, sortCol, sortDir, recent, dateFrom, dateTo, uploader])
   useEffect(() => { const timer=setTimeout(loadDocuments, search || uploader ? 250 : 0); return ()=>{clearTimeout(timer);++requestRef.current} }, [myTenantId, clientFilter, folder, search, sortCol, sortDir, docPage, people.length, recent,dateFrom,dateTo,uploader,viewMode])
 
@@ -186,18 +188,19 @@ export default function Documents() {
   }
   async function previewDocument(doc) {
     if (!hasDocumentFile(doc)) { showToast('No file is attached to this document'); return }
+    const request = ++previewRequest.current
+    const tenant = myTenantId
     setPreviewDoc(doc)
     setPreviewUrl('')
     setPreviewLoading(true)
     try {
       const url = await resolveDocUrl(doc)
       if (!url) throw new Error('Document URL unavailable')
-      setPreviewUrl(url)
+      if (request === previewRequest.current && tenant === tenantRef.current) setPreviewUrl(url)
     } catch (e) {
-      setPreviewDoc(null)
-      showToast('Could not preview document: ' + (e?.message || e))
+      if (request === previewRequest.current && tenant === tenantRef.current) showToast('Could not preview document: ' + (e?.message || e))
     } finally {
-      setPreviewLoading(false)
+      if (request === previewRequest.current && tenant === tenantRef.current) setPreviewLoading(false)
     }
   }
   async function loadCardPreviews(rows,request) {
@@ -355,6 +358,13 @@ export default function Documents() {
   function openLabel(d,label,icon=false){return hasDocumentFile(d)?<button type="button" aria-label={'Open '+docDisplayName(d)} onClick={()=>openDocument(d)} style={{border:0,background:'transparent',color:'var(--tx)',fontWeight:700,fontSize:icon?22:'inherit',padding:0,cursor:'pointer',textAlign:'left',textDecoration:icon?'none':'underline',overflowWrap:'anywhere'}}>{label}</button>:<span>{label}</span>}
   function clientLink(d){return d.client_id?<button className="btn sm" onClick={()=>navigate('/clients/'+encodeURIComponent(d.client_id))}>Client</button>:null}
   const filtered = docs
+  const navigationDocs = filtered.filter(hasDocumentFile)
+  const navigationIndex = navigationDocs.findIndex(doc => doc.id === previewDoc?.id)
+  function stepDocument(delta) {
+    const target = navigationIndex >= 0 && navigationDocs[navigationIndex + delta]
+    if (target) previewDocument(target)
+  }
+  function closePreview() { ++previewRequest.current; setPreviewDoc(null); setPreviewUrl(''); setPreviewLoading(false) }
   const selectedClient = people.find(p => p.key === clientFilter && p.type === 'client')
 
   return (
@@ -493,18 +503,19 @@ export default function Documents() {
       )}
 
       {previewDoc&&(
-        <div className="modal-overlay" onClick={e=>e.target===e.currentTarget&&setPreviewDoc(null)}>
+        <div className="modal-overlay" onClick={e=>e.target===e.currentTarget&&closePreview()}>
           <div className="modal" onClick={e=>e.stopPropagation()} style={{width:'min(1100px,94vw)',height:'min(820px,88vh)',display:'flex',flexDirection:'column',padding:0,overflow:'hidden'}}>
-            <div className="modal-header" style={{padding:'10px 14px'}}>
+            <div className="modal-header" style={{padding:'10px 14px',flexShrink:0,flexWrap:'wrap',gap:8}}>
               <div style={{minWidth:0}}>
                 <h2 style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',margin:0}}>{docDisplayName(previewDoc)}</h2>
                 <div style={{fontSize:10,color:'var(--t3)',marginTop:2}}>{previewDoc.client||'General'} · {previewDoc.docType||'Other'}{previewDoc.file_size?` · ${fmtSize(previewDoc.file_size)}`:''}</div>
               </div>
               <div style={{display:'flex',gap:6,alignItems:'center'}}>
                 {previewUrl&&<><button className="btn sm" onClick={()=>analyzeDocument(previewDoc)} disabled={analyzingId===previewDoc.id}>{analyzingId===previewDoc.id?'Analyzing…':'✦ AI Analyze'}</button><button className="btn sm" onClick={()=>openDocument(previewDoc)}>Open ↗</button></>}
-                <button className="modal-close" onClick={()=>setPreviewDoc(null)}>×</button>
+                <button className="modal-close" onClick={closePreview}>×</button>
               </div>
             </div>
+            <DocumentPreviewNavigation index={navigationIndex} count={navigationDocs.length} onStep={stepDocument} scopeLabel="on this page" />
             <div style={{flex:1,minHeight:0,background:'#222',position:'relative'}}>
               {previewLoading?<div style={{padding:40,textAlign:'center',color:'#fff'}}>Loading secure preview…</div>
               :!previewUrl?<div style={{padding:40,textAlign:'center',color:'#fff'}}>Preview unavailable.</div>
