@@ -50,6 +50,7 @@ serve(async (req) => {
       Promise.all(ranges.map(r => fetchGA4Report(token, propertyId, r))),
       fetchGA4Totals(token, propertyId),
     ])
+    if (results.some(result => Number(result?.rowCount || 0) > (result?.rows?.length || 0))) throw new Error('GA4 channel response truncated; refusing partial sync')
     const trafficByKey = new Map<string, any>()
     for (const result of results) {
       for (const row of result?.rows || []) {
@@ -177,7 +178,7 @@ async function ga4Request(token:string, propertyId:string, body:any) {
 function fetchGA4Report(token:string, propertyId:string, range:{startDate:string,endDate:string}) {
   return ga4Request(token, propertyId, {
     dateRanges:[range], dimensions:[{name:'date'},{name:'sessionDefaultChannelGroup'}],
-    metrics:[{name:'sessions'},{name:'totalUsers'},{name:'newUsers'},{name:'screenPageViews'},{name:'bounceRate'},{name:'averageSessionDuration'},{name:'screenPageViewsPerSession'}], limit:100
+    metrics:[{name:'sessions'},{name:'totalUsers'},{name:'newUsers'},{name:'screenPageViews'},{name:'bounceRate'},{name:'averageSessionDuration'},{name:'screenPageViewsPerSession'}], limit:10000
   })
 }
 
