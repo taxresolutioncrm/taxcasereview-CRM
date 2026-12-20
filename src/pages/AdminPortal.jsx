@@ -6404,7 +6404,9 @@ function CommandCenter() {
         setGa4BlockedProducts(prev => prev.includes(marketingProduct) ? prev : [...prev, marketingProduct])
       } else if (syncResult?.ok) {
         setGa4BlockedProducts(prev => prev.filter(id => id !== marketingProduct))
-        setGa4LiveProducts(prev => prev.includes(marketingProduct) ? prev : [...prev, marketingProduct])
+        setGa4LiveProducts(prev => syncResult?.no_data === true
+          ? prev.filter(id => id !== marketingProduct)
+          : (prev.includes(marketingProduct) ? prev : [...prev, marketingProduct]))
       }
 
       const utcToday = new Date().toISOString().slice(0,10)
