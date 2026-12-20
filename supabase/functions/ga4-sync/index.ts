@@ -131,10 +131,26 @@ serve(async (req) => {
       if (error) throw error
     }
 
-    await supabase.from('marketing_sync_log').insert({ product_id:productId, source:'ga4', status:'success', rows_upserted:rows.length + pageRows.length, synced_at:new Date().toISOString() })
-    await supabase.from('product_traffic_channels').update({ status:'live', last_verified_at:new Date().toISOString(), updated_at:new Date().toISOString() }).eq('product_id', productId).eq('channel_key','ga4')
+    const rowCount = rows.length + pageRows.length
+    const nowIso = new Date().toISOString()
+    await supabase.from('marketing_sync_log').insert({
+      product_id:productId,
+      source:'ga4',
+      status: rowCount > 0 ? 'success' : 'no_data',
+      rows_upserted:rowCount,
+      error_msg: rowCount > 0 ? null : `GA4 property ${propertyId} returned no traffic or page rows for the requested reporting windows`,
+      synced_at:nowIso
+    })
+    await supabase.from('product_traffic_channels').update({
+      status: rowCount > 0 ? 'live' : 'connected',
+      last_verified_at:nowIso,
+      updated_at:nowIso,
+      notes: rowCount > 0
+        ? `GA4 property ${propertyId} verified live; ${rowCount} reporting rows returned.`
+        : `GA4 property ${propertyId} is reachable, but Google returned no reporting rows. Connection is valid; traffic collection/property mapping still needs verification.`
+    }).eq('product_id', productId).eq('channel_key','ga4')
 
-    return Response.json({ ok:true, product_id:productId, property_id:propertyId, rows:rows.length, pages:pageRows.length }, { headers: corsHeaders })
+    return Response.json({ ok:true, product_id:productId, property_id:propertyId, rows:rows.length, pages:pageRows.length, no_data:rowCount===0 }, { headers: corsHeaders })
   } catch (err) {
     console.error('GA4 sync error:', err)
     const errorText = err instanceof Error ? err.message : JSON.stringify(err)
