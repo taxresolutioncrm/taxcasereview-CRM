@@ -6187,8 +6187,8 @@ function CommandCenter() {
   // ── Bing state ──
   const [bingData, setBingData]           = useState(null)
   const [bingConnected, setBingConnected] = useState(false)
-  const bingRequestRef = useRef(0)
-  const ga4RequestRef = useRef(0)
+  const bingRequestRef = React.useRef(0)
+  const ga4RequestRef = React.useRef(0)
 
   const reloadBriefingStatus = useCallback(async () => {
     const { data, error } = await supabase.rpc('admin_daily_briefing_status')
