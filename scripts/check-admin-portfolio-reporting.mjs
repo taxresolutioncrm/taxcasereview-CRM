@@ -23,4 +23,7 @@ for(const needle of [
   "⚠ Old sync",
   "cached usage was last synchronized",
 ]) assert.ok(ui.includes(needle),'Metrics freshness check missing '+needle)
-console.log('PASS honest portfolio product status and partial office metric coverage')
+
+// AdminPortal uses React.useRef explicitly. A bare useRef without an import caused a production crash on 2026-12-20.
+assert.ok(!/(^|[^.\w])useRef\s*\(/m.test(ui),'AdminPortal must not use bare useRef without importing it; use React.useRef')
+console.log('PASS honest portfolio product status, hook safety, and partial office metric coverage')
