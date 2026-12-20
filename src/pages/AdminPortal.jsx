@@ -5751,6 +5751,8 @@ function CommandCenter() {
         const stats   = statsRes.data
         const tenants = tenantsRes.data || []
 
+        if (prospectsRes.error) throw new Error('Prospects reporting unavailable: '+prospectsRes.error.message)
+        if (tenantsRes.error) throw new Error('Tenant reporting unavailable: '+tenantsRes.error.message)
         if (statsRes.error) throw new Error('RPC error: ' + JSON.stringify(statsRes.error))
         if (storageRes.error) throw new Error('Storage RPC error: ' + JSON.stringify(storageRes.error))
         if (taxresDemoRes.error) throw new Error('TaxRes demo RPC error: ' + JSON.stringify(taxresDemoRes.error))
@@ -6185,6 +6187,8 @@ function CommandCenter() {
   // ── Bing state ──
   const [bingData, setBingData]           = useState(null)
   const [bingConnected, setBingConnected] = useState(false)
+  const bingRequestRef = useRef(0)
+  const ga4RequestRef = useRef(0)
 
   const reloadBriefingStatus = useCallback(async () => {
     const { data, error } = await supabase.rpc('admin_daily_briefing_status')
@@ -6262,12 +6266,14 @@ function CommandCenter() {
   }, [tab, seoProduct, gscRangeDays])
 
   async function fetchBing(productKey = 'taxres_crm') {
+    const requestId = ++bingRequestRef.current
     setBingData(null)
     setBingConnected(false)
     try {
       const { data: bing, error } = await supabase.functions.invoke('bing-data', { body: { product_key: productKey } })
+      if (requestId !== bingRequestRef.current) return
       if (error) throw error
-      if (bing && !bing.error && bing.connected !== false) {
+      if (bing && !bing.error && bing.connected === true && bing.product_key === productKey) {
         setBingData(bing)
         setBingConnected(true)
       } else {
@@ -6275,6 +6281,7 @@ function CommandCenter() {
         setBingConnected(false)
       }
     } catch(e) {
+      if (requestId !== bingRequestRef.current) return
       console.error('Bing fetch:', e)
       setBingData({ error:'request_failed', product_key:productKey })
       setBingConnected(false)
@@ -6381,12 +6388,15 @@ function CommandCenter() {
 
   useEffect(() => {
     if (tab === 'search') fetchBing(seoProduct)
+    return () => { ++bingRequestRef.current }
   }, [tab, seoProduct])
 
   async function loadGA4() {
+    const requestId = ++ga4RequestRef.current
     setGa4Loading(true)
     try {
       const { data: syncResult, error: syncInvokeError } = await supabase.functions.invoke('ga4-sync', { body: { product_id: marketingProduct } })
+      if (requestId !== ga4RequestRef.current) return
       const syncProblem = syncInvokeError?.message || (syncResult?.ok === false ? syncResult?.error : '')
       const accessBlocked = syncResult?.access_blocked === true
       if (accessBlocked) {
@@ -6394,25 +6404,30 @@ function CommandCenter() {
         setGa4BlockedProducts(prev => prev.includes(marketingProduct) ? prev : [...prev, marketingProduct])
       } else if (syncResult?.ok) {
         setGa4BlockedProducts(prev => prev.filter(id => id !== marketingProduct))
-        setGa4LiveProducts(prev => prev.includes(marketingProduct) ? prev : [...prev, marketingProduct])
+        setGa4LiveProducts(prev => syncResult?.no_data === true
+          ? prev.filter(id => id !== marketingProduct)
+          : (prev.includes(marketingProduct) ? prev : [...prev, marketingProduct]))
       }
 
       const utcToday = new Date().toISOString().slice(0,10)
-      const [{ data: traffic }, { data: pages }, { data: syncLog }] = await Promise.all([
+      const [{ data: traffic, error: trafficError }, { data: pages, error: pagesError }, { data: syncLog, error: logError }] = await Promise.all([
         supabase.from('marketing_ga4_traffic').select('*').eq('product_id', marketingProduct).gte('date', new Date(Date.now()-31*86400000).toISOString().slice(0,10)).order('date',{ascending:false}),
         supabase.from('marketing_ga4_pages').select('*').eq('product_id', marketingProduct).gte('date', new Date(Date.now()-8*86400000).toISOString().slice(0,10)).order('date',{ascending:false}).order('sessions',{ascending:false}).limit(100),
         supabase.from('marketing_sync_log').select('*').eq('product_id', marketingProduct).eq('source','ga4').order('synced_at',{ascending:false}).limit(1),
       ])
 
+      if (requestId !== ga4RequestRef.current) return
+      if (trafficError || logError) throw new Error(trafficError?.message || logError?.message || 'GA4 database read failed')
       const allTraffic = traffic || []
       const totalRows = allTraffic.filter(r => r.channel === '__TOTAL__')
       const channelRows = allTraffic.filter(r => r.channel !== '__TOTAL__')
       const reportingDate = totalRows.reduce((latest, r) => (!latest || r.date > latest ? r.date : latest), '')
         || channelRows.reduce((latest, r) => (!latest || r.date > latest ? r.date : latest), '')
-        || utcToday
+        || null
       const latestPageDate = (pages || []).reduce((latest, r) => (!latest || r.date > latest ? r.date : latest), '')
       const latestPages = (pages || []).filter(r => !latestPageDate || r.date === latestPageDate).slice(0, 10)
       const todayTotal = totalRows.find(r => r.date === reportingDate)
+      if (!todayTotal) throw new Error(syncProblem || 'No authoritative daily GA4 totals available; traffic and visitor totals cannot be verified.')
       const todayRows = channelRows.filter(r => r.date === reportingDate)
 
       const fallbackSessions = todayRows.reduce((sum,r)=>sum+Number(r.sessions||0),0)
@@ -6422,7 +6437,7 @@ function CommandCenter() {
       const totalNewUsers = todayTotal ? Number(todayTotal.new_users||0) : todayRows.reduce((sum,r)=>sum+Number(r.new_users||0),0)
       const totalPageViews = todayTotal ? Number(todayTotal.page_views||0) : fallbackPageViews
       const avgBounce = todayTotal
-        ? Number(todayTotal.bounce_rate||0)
+        ? Number(todayTotal.bounce_rate||0) * 100
         : (fallbackSessions ? todayRows.reduce((sum,r)=>sum+(Number(r.bounce_rate||0)*Number(r.sessions||0)),0)/fallbackSessions : 0)
       const avgPages = todayTotal
         ? Number(todayTotal.pages_per_session||0)
@@ -6436,7 +6451,7 @@ function CommandCenter() {
       const previousSessions = previousTotal
         ? Number(previousTotal.sessions||0)
         : previousRows.reduce((sum,r)=>sum+Number(r.sessions||0),0)
-      const sessionChange = previousSessions>0 ? Math.round(((totalSessions-previousSessions)/previousSessions)*100) : 0
+      const sessionChange = previousTotal && previousSessions>0 ? Math.round(((totalSessions-previousSessions)/previousSessions)*100) : null
 
       const channels = []
       const channelMap = {}
@@ -6468,24 +6483,29 @@ function CommandCenter() {
           bounceRate: avgBounce.toFixed(1),
           pagesPerSession: avgPages.toFixed(1),
           sessionChange,
-          channels: channels.length ? channels : [{ label:'No session source data yet', pct:100, color:'#334155' }],
+          channels,
+          pagesError: pagesError?.message || '',
+          pageReportingDate: latestPageDate,
           topPages: latestPages.map(p=>({ path:p.page_path, views:p.sessions, avgTime: Math.round(p.avg_time_sec||0)+'s' })),
           lastSync: lastSync ? new Date(lastSync.synced_at).toLocaleTimeString() : 'never',
           status: lastSync?.status || 'pending',
-          syncWarning: syncProblem || '',
+          syncWarning: syncProblem || (lastSync?.status === 'error' ? lastSync.error_msg || 'Latest sync failed' : '') || (syncResult?.rows === 0 ? 'Latest provider response contained no traffic rows; showing saved totals.' : ''),
           reportingDate,
         })
       }
     } catch(e) {
+      if (requestId !== ga4RequestRef.current) return
       console.error('GA4 load error:', e)
       setGa4Data({ error:String(e?.message || e), status:'error', lastSync:'never' })
     }
-    setGa4Loading(false)
+    if (requestId === ga4RequestRef.current) setGa4Loading(false)
   }
 
   useEffect(() => {
     setGa4Data(null)
+    setGa4Loading(false)
     if (tab==='marketing' && ga4EnabledProducts.includes(marketingProduct)) loadGA4()
+    return () => { ++ga4RequestRef.current }
   }, [tab, marketingProduct, ga4EnabledProducts])
 
   if (loadError && needsCommandData && tab !== 'overview') return (
@@ -6897,14 +6917,14 @@ function CommandCenter() {
               <div style={{fontSize:10,color:'#475569',marginTop:8}}>Last attempt: {ga4Data.lastSync}</div>
             </div>
           ) : ga4Data ? (<>
-            {ga4Data.syncWarning && <div style={{marginBottom:14,padding:'10px 12px',borderRadius:8,background:'rgba(245,158,11,.08)',border:'1px solid rgba(245,158,11,.2)',color:'#fbbf24',fontSize:11}}>Latest Google sync failed; showing the most recent cached GA4 data.</div>}
+            {ga4Data.syncWarning && <div style={{marginBottom:14,padding:'10px 12px',borderRadius:8,background:'rgba(245,158,11,.08)',border:'1px solid rgba(245,158,11,.2)',color:'#fbbf24',fontSize:11}}>{ga4Data.syncWarning} Showing saved GA4 data.</div>}
             {(() => {
               const reportLabel = ga4Data.reportingDate
                 ? new Date(ga4Data.reportingDate + 'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric'})
                 : 'latest'
               return <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:14, marginBottom:24 }}>
                 {[
-                  { label:`Sessions · ${reportLabel}`, value:ga4Data.sessions.toLocaleString(), sub:ga4Data.sessionChange!==0 ? `${ga4Data.sessionChange>0?'↑':'↓'} ${Math.abs(ga4Data.sessionChange)}% vs prior day` : 'vs prior day', icon:'📊', color:'#6366f1' },
+                  { label:`Sessions · ${reportLabel}`, value:ga4Data.sessions.toLocaleString(), sub:ga4Data.sessionChange===null ? 'Prior day unavailable / zero baseline' : ga4Data.sessionChange!==0 ? `${ga4Data.sessionChange>0?'↑':'↓'} ${Math.abs(ga4Data.sessionChange)}% vs prior day` : 'vs prior day', icon:'📊', color:'#6366f1' },
                   { label:`Users · ${reportLabel}`, value:ga4Data.users.toLocaleString(), sub:`${ga4Data.newUsers.toLocaleString()} new`, icon:'👥', color:'#0ea5e9' },
                   { label:'Bounce Rate', value:`${ga4Data.bounceRate}%`, sub:`GA4 · ${reportLabel}`, icon:'↩️', color:'#10b981' },
                   { label:'Pages / Session', value:ga4Data.pagesPerSession, sub:`GA4 · ${reportLabel}`, icon:'📄', color:'#f59e0b' },
@@ -6915,6 +6935,7 @@ function CommandCenter() {
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:18, marginBottom:24 }}>
               <div style={CC.card({padding:'22px 24px'})}>
                 <div style={CC.sectionLabel}>Session sources — reporting date</div>
+                {!ga4Data.channels.length && <div style={{color:'#94a3b8',fontSize:12}}>No channel breakdown available for this date.</div>}
                 {ga4Data.channels.map((s,i) => (
                   <div key={i} style={{ display:'flex', alignItems:'center', gap:12, marginBottom:14 }}>
                     <div style={{ fontSize:12, color:'#94a3b8', width:130, flexShrink:0 }}>{s.label}</div>
@@ -6925,9 +6946,9 @@ function CommandCenter() {
               </div>
 
               <div style={CC.card({padding:'22px 24px'})}>
-                <div style={CC.sectionLabel}>Top pages — last 7 days</div>
+                <div style={CC.sectionLabel}>Top pages — provider snapshot {ga4Data.pageReportingDate || 'unavailable'}</div>
                 {ga4Data.topPages.length===0
-                  ? <div style={{ fontSize:13, color:'#475569' }}>No page data yet.</div>
+                  ? <div style={{ fontSize:13, color:'#475569' }}>{ga4Data.pagesError ? 'Page data unavailable: '+ga4Data.pagesError : 'No page records available.'}</div>
                   : ga4Data.topPages.map((p,i) => (
                   <div key={i} style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
                     padding:'9px 0', borderBottom: i<ga4Data.topPages.length-1?'1px solid rgba(99,102,241,.1)':'none' }}>
@@ -7189,9 +7210,9 @@ function CommandCenter() {
             {bingConnected && bingData ? (<>
               <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12, marginBottom: bingData.topKeywords?.length > 0 ? 16 : 0 }}>
                 {[
-                  { label:'Impressions',  value: bingData.impressions?.toLocaleString() || '0', color:'#6366f1' },
-                  { label:'Clicks',       value: bingData.clicks?.toLocaleString() || '0',       color:'#10b981' },
-                  { label:'CTR',          value: `${bingData.ctr || 0}%`,                        color:'#f59e0b' },
+                  { label:'Impressions',  value: bingData.impressions?.toLocaleString() ?? '—', color:'#6366f1' },
+                  { label:'Clicks',       value: bingData.clicks?.toLocaleString() ?? '—',       color:'#10b981' },
+                  { label:'CTR',          value: bingData.ctr == null ? '—' : `${bingData.ctr}%`,                        color:'#f59e0b' },
                   { label:'Avg Position', value: bingData.avgPosition || '—',                    color:'#f97316' },
                 ].map((m,i)=>(
                   <div key={i} style={{ background:'rgba(255,255,255,.03)', borderRadius:8, padding:'14px 16px', border:'1px solid rgba(255,255,255,.06)' }}>
@@ -7215,7 +7236,7 @@ function CommandCenter() {
                   ))}</tbody>
                 </table>
               )}
-              <div style={{ fontSize:11, color:'#475569', marginTop:8 }}>Last 28 days · {bingData.siteUrl}</div>
+              <div style={{ fontSize:11, color:'#475569', marginTop:8 }}>{bingData.rangeStart && bingData.rangeEnd ? `${bingData.rangeStart} – ${bingData.rangeEnd}` : 'Provider-returned range (not independently verified)'} · {bingData.siteUrl}</div>
             </>) : (
               <div style={{ fontSize:12, color:'#475569' }}>
                 {bingData === null
@@ -7433,10 +7454,10 @@ function CommandCenter() {
                   { label:'Email (Stalwart)',      ok: sysStatus?.mailOk ?? null, kind:'reachability' },
                   { label:'taxrescrm.net',         ok: sysStatus?.netOk ?? null, kind:'reachability' },
                   { label:'taxrescrm.app',         ok: sysStatus?.appOk ?? null, kind:'reachability' },
-                  { label:'GA4 · TaxRes (G-M6J80B65LG)',   ok: true, kind:'connected' },
-                  { label:'GA4 · RomyLabs (G-2MSNYF9XBE)', ok: true, kind:'connected' },
-                  { label:'Clarity · TaxRes (xyck7g2mfl)',  ok: true, kind:'connected' },
-                  { label:'Clarity · RomyLabs (y54zqoj6c2)',ok: true, kind:'connected' },
+                  { label:'GA4 · TaxRes (G-M6J80B65LG)',   ok: ga4BlockedProducts.includes('taxres_crm') ? false : ga4LiveProducts.includes('taxres_crm') ? true : null, kind:'connected' },
+                  { label:'GA4 · RomyLabs (G-2MSNYF9XBE)', ok: ga4BlockedProducts.includes('romylabs') ? false : ga4LiveProducts.includes('romylabs') ? true : null, kind:'connected' },
+                  { label:'Clarity · TaxRes (xyck7g2mfl)',  ok: clarityRows.some(row=>row.product_id==='taxres_crm' && ['live','connected'].includes(row.status) && Date.now()-Date.parse(row.last_verified_at)<48*3600000) ? true : null, kind:'connected' },
+                  { label:'Clarity · RomyLabs (y54zqoj6c2)',ok: clarityRows.some(row=>row.product_id==='romylabs' && ['live','connected'].includes(row.status) && Date.now()-Date.parse(row.last_verified_at)<48*3600000) ? true : null, kind:'connected' },
                   { label:'Google Search Console', ok: gscConnected ? true : null, kind:'connected' },
                   { label:'Bing Webmaster',        ok: bingConnected ? true : null, kind:'connected' },
                 ]
@@ -7448,9 +7469,9 @@ function CommandCenter() {
                       <StatusDot ok={s.ok} />
                       <span style={{ fontSize:11, fontWeight:600, color: s.ok===null?'#475569':s.ok?'#10b981':'#ef4444' }}>
                         {s.ok===null
-                          ? (sysStatus===null?'Checking…':s.kind==='connected'?'Not connected':'Unknown')
+                          ? (sysStatus===null?'Checking…':s.kind==='connected'?'Not verified':'Unknown')
                           : s.ok
-                            ? (s.kind==='reachability'?'Reachable':s.kind==='connected'?'Connected':'Operational')
+                            ? (s.kind==='reachability'?'Responded (HTTP unverified)':s.kind==='connected'?'Connected':'Operational')
                             : (s.kind==='reachability'?'Unreachable':s.kind==='connected'?'Not connected':'Down')}
                       </span>
                     </div>
