@@ -23,6 +23,43 @@ async function signatureOkay(raw:string,header:string,secret:string){
   const hex=Array.from(new Uint8Array(bits),x=>x.toString(16).padStart(2,'0')).join('')
   return values.some(x=>safeEqual(hex,x))
 }
+
+const ownerReceiptAddress='info@romylabs.com'
+const escHtml=(v:unknown)=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
+const money=(cents:number,currency='usd')=>new Intl.NumberFormat('en-US',{style:'currency',currency:String(currency||'usd').toUpperCase()}).format((Number(cents)||0)/100)
+async function sendOwnerPaymentReceipt(db:any,event:any){
+  const obj=event?.data?.object||{}
+  let amount=0,currency='usd',customer='Unknown customer',customerEmail='',invoiceId='',invoiceNumber='',paymentId='',product='',paidAt='',hostedUrl=''
+  if(event.type==='invoice.paid'){
+    amount=Number(obj.amount_paid||0); currency=String(obj.currency||'usd')
+    customer=String(obj.customer_name||obj.customer||'Unknown customer')
+    customerEmail=String(obj.customer_email||'')
+    invoiceId=String(obj.id||''); invoiceNumber=String(obj.number||'')
+    paymentId=String(obj.payment_intent||'')
+    product=String(obj.lines?.data?.[0]?.description||obj.description||'RomyLabs payment')
+    paidAt=new Date(Number(obj.status_transitions?.paid_at||obj.created||Math.floor(Date.now()/1000))*1000).toISOString()
+    hostedUrl=String(obj.hosted_invoice_url||'')
+  }else if(event.type==='payment_intent.succeeded' && !obj.invoice){
+    amount=Number(obj.amount_received||obj.amount||0); currency=String(obj.currency||'usd')
+    customer=String(obj.metadata?.customer_name||obj.shipping?.name||obj.customer||'RomyLabs customer')
+    customerEmail=String(obj.receipt_email||obj.metadata?.customer_email||'')
+    paymentId=String(obj.id||'')
+    product=String(obj.description||obj.metadata?.product||obj.metadata?.product_name||'RomyLabs payment')
+    paidAt=new Date(Number(obj.created||Math.floor(Date.now()/1000))*1000).toISOString()
+  }else return
+  if(!amount||String(currency).toLowerCase()!=='usd') return
+  const subject=`RomyLabs payment received — ${money(amount,currency)} — ${customer}`
+  const rows=[
+    ['Customer',customer],['Customer email',customerEmail||'—'],['Amount',money(amount,currency)],
+    ['Product / description',product||'—'],['Paid at',paidAt],['Invoice',invoiceNumber||invoiceId||'—'],
+    ['Payment ID',paymentId||'—'],['Stripe event',String(event.id||'—')]
+  ]
+  const html=`<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#172033"><h2 style="margin-bottom:6px">RomyLabs Payment Receipt</h2><p style="margin-top:0;color:#64748b">Owner copy for your payment tally.</p><div style="font-size:28px;font-weight:800;margin:20px 0">${escHtml(money(amount,currency))}</div><table style="width:100%;border-collapse:collapse">${rows.map(([k,v])=>`<tr><td style="padding:8px;border-bottom:1px solid #e5e7eb;color:#64748b;width:38%">${escHtml(k)}</td><td style="padding:8px;border-bottom:1px solid #e5e7eb;font-weight:600">${escHtml(v)}</td></tr>`).join('')}</table>${hostedUrl?`<p style="margin-top:20px"><a href="${escHtml(hostedUrl)}">View Stripe invoice</a></p>`:''}<p style="font-size:12px;color:#94a3b8;margin-top:22px">This is an internal RomyLabs owner receipt generated from a signed Stripe success event.</p></div>`
+  const {data,error}=await db.functions.invoke('send-email',{body:{
+    to:ownerReceiptAddress,subject,html,from_name:'RomyLabs Billing',from_email:ownerReceiptAddress
+  }})
+  if(error||data?.error) throw Error('Owner payment receipt email failed: '+String(error?.message||data?.error||'unknown error'))
+}
 serve(async req=>{
   if(req.method!=='POST')return response({error:'Method not allowed'},405)
   if(!root||!service)return response({error:'Webhook unavailable'},503)
@@ -258,6 +295,7 @@ serve(async req=>{
         }
       }
     }
+    if(event.type==='invoice.paid'||event.type==='payment_intent.succeeded') await sendOwnerPaymentReceipt(db,event)
     const {error:completeError}=await db.from('romylabs_stripe_webhook_events')
       .update({processed_at:now,last_error:null}).eq('event_id',event.id)
     if(completeError)throw Error('Could not finalize signed event')

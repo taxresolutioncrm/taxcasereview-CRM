@@ -14,4 +14,10 @@ required(migration,"on conflict (invoice_number) do nothing",'Repeated webhook m
 required(migration,"on conflict (provider,provider_payment_id) do nothing",'Repeated webhook may not duplicate payment')
 required(migration,"auto_invoice = false",'Stripe-managed accounts must not get an additional invoice')
 required(migration,"from public,anon,authenticated",'RPC cannot be used by browser clients')
+
+required(webhook,"ownerReceiptAddress='info@romylabs.com'",'Every successful RomyLabs Stripe payment must email the owner tally address')
+required(webhook,"event.type==='payment_intent.succeeded'",'One-time successful Stripe payments must trigger an owner receipt')
+required(webhook,"if(event.type==='invoice.paid'||event.type==='payment_intent.succeeded') await sendOwnerPaymentReceipt", 'Owner receipt must run from signed Stripe success events')
+required(webhook,"!obj.invoice", 'PaymentIntent receipts must skip invoice-backed payments to prevent duplicate owner emails')
+
 console.log('PASS RomyLabs recurring Stripe ledger mapping and idempotency guards')
