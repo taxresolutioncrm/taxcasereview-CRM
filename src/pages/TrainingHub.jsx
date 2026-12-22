@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import LiveTraining from './Training'
 import { FIRM } from '../lib/firmBranding'
+import HelpCenter from './HelpCenter'
+import * as tcrHelp from '../lib/helpCenter/tcrHelpContent'
 
 const LESSONS = [
   { id:'orientation', title:'Getting started in CRM', area:'Basics', minutes:4, path:'/dashboard',
@@ -58,9 +60,10 @@ export default function TrainingHub() {
     <div style={{display:'flex',gap:10,marginBottom:20,flexWrap:'wrap'}}>
       <button style={{...button,background:view==='learn'?'#1d4ed8':'var(--s2)',color:view==='learn'?'white':'var(--tx)'}} onClick={()=>setView('learn')}>📚 Learn the CRM</button>
       <button style={{...button,background:view==='live'?'#1d4ed8':'var(--s2)',color:view==='live'?'white':'var(--tx)'}} onClick={()=>setView('live')}>🖥️ Live Sessions & Recordings</button>
+      <button style={{...button,background:view==='help'?'#1d4ed8':'var(--s2)',color:view==='help'?'white':'var(--tx)'}} onClick={()=>setView('help')}>❓ Help Center</button>
       <a href="/manual" style={{...button,textDecoration:'none'}}>📖 CRM Manual</a>
     </div>
-    {view==='live'?<LiveTraining/>:<>
+    {view==='help'?<HelpCenter content={tcrHelp} allowed={myTenantId===tcrHelp.HELP_TENANT}/>:view==='live'?<LiveTraining/>:<>
       <div style={{...card,marginBottom:18}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
           <div><strong>Your learning progress</strong><div style={{fontSize:12,color:'var(--t3)',marginTop:4}}>Saved in this browser for your employee profile</div></div>
