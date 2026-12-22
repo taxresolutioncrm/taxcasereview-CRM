@@ -12,6 +12,7 @@ const SPANISH_DASHBOARD_CHANGES = [
 ]
 
 const SHARED_NASHVILLE_PARITY_CHANGES = [
+  'Training manuals now download through tenant-isolated private Storage or a tenant-RLS database fallback, keeping TCR, TaxRes and Centurion manuals inaccessible across offices',
   'Training & Help Center: tenant-isolated TCR, TaxRes and Centurion guidance, private manual delivery, EN/ES search and role filters, and AI retrieval context without changing existing email, payment or case workflows',
   'Reports: initialize selected report tab before evaluating effect dependencies to prevent render-time crash; existing report permissions and queries unchanged',
   'Center each compact clock label/time group directly above its date; retain evenly spaced six-zone columns and improve legibility without expanding to three desktop rows',
@@ -415,7 +416,7 @@ const FORMACORP_VAULT_FIX_CHANGES = [
 ]
 
 const DEFAULT_RELEASE = {
-  version: '3.2.213',
+  version: '3.2.214',
   releasedAt: 'Pending production deployment',
   title: 'TaxRes 3.2.212 — Shared Tax CRM',
   changes: [
