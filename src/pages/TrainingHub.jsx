@@ -8,7 +8,7 @@ import { loadTenantHelp, getManualUrl } from '../lib/helpCenter/tenantHelp'
 const LESSONS = [
   { id:'orientation', title:'Getting started in CRM', area:'Basics', minutes:4, path:'/dashboard',
     steps:['Sign in using your own CRM employee account.','Open the dashboard and review your assigned work.','Use the left navigation to find Clients, Tasks, Documents, and Communications.','For detailed reference instructions, open the CRM Manual.'],
-    question:'Which account should you use for CRM CRM?', options:['A coworker\'s login','Your own employee account','A shared administrator account'], correct:1 },
+    question:'Which account should you use for the CRM?', options:['A coworker\'s login','Your own employee account','A shared administrator account'], correct:1 },
   { id:'clients', title:'Find and review a client', area:'Clients', minutes:5, path:'/clients',
     steps:['Open Clients and search for the client by name.','Open the correct record and check the client information and assigned team.','Review the Notes, Documents, and Cases areas as needed.','Only change client information when you are authorized to do so.'],
     question:'What should you check before changing a client record?', options:['That it is the correct client','Only the client\'s first name','Nothing'], correct:0 },
