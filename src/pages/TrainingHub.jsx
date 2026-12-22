@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import LiveTraining from './Training'
 import { FIRM } from '../lib/firmBranding'
+import HelpCenter from './HelpCenter'
+import { loadTenantHelp, getManualUrl } from '../lib/helpCenter/tenantHelp'
 
 const LESSONS = [
   { id:'orientation', title:'Getting started in CRM', area:'Basics', minutes:4, path:'/dashboard',
     steps:['Sign in using your own CRM employee account.','Open the dashboard and review your assigned work.','Use the left navigation to find Clients, Tasks, Documents, and Communications.','For detailed reference instructions, open the CRM Manual.'],
-    question:'Which account should you use for CRM CRM?', options:['A coworker\'s login','Your own employee account','A shared administrator account'], correct:1 },
+    question:'Which account should you use for the CRM?', options:['A coworker\'s login','Your own employee account','A shared administrator account'], correct:1 },
   { id:'clients', title:'Find and review a client', area:'Clients', minutes:5, path:'/clients',
     steps:['Open Clients and search for the client by name.','Open the correct record and check the client information and assigned team.','Review the Notes, Documents, and Cases areas as needed.','Only change client information when you are authorized to do so.'],
     question:'What should you check before changing a client record?', options:['That it is the correct client','Only the client\'s first name','Nothing'], correct:0 },
@@ -30,6 +32,17 @@ const LESSONS = [
     question:'What is the difference between Learn and Live Sessions?', options:['They are identical','Learn has guided lessons; Live Sessions supports screen sharing','Learn changes client permissions'], correct:1 },
 ]
 const doneKey = (name, firm) => 'taxres-family-learning-v1:' + (firm || 'office') + ':' + (name || 'employee').toLowerCase().trim()
+// Loads this office's own help content from the database (row-level security returns only this tenant's row).
+function TenantHelp() {
+  const [content,setContent] = useState(undefined) // undefined = loading, null = none for this office
+  useEffect(()=>{ let on=true; loadTenantHelp().then(c=>{ if(on) setContent(c) }); return ()=>{ on=false } },[])
+  const es = (typeof localStorage!=='undefined' && localStorage.getItem('tcr-language')==='es')
+  if (content===undefined) return <p role="status" data-testid="help-loading">{es?'Cargando la ayuda de su oficina…':'Loading help for your office…'}</p>
+  if (content===null) return <p role="status" data-testid="help-unavailable">{es?'La ayuda de esta oficina todavía no está disponible.':'Help for this office is not available yet.'}</p>
+  const download = async () => { const url = await getManualUrl(content); if (url) window.open(url,'_blank','noopener'); else window.alert(es?'El manual todavía no está disponible para su oficina.':'The manual is not available for your office yet.') }
+  return <HelpCenter content={content} allowed onDownload={download}/>
+}
+
 export default function TrainingHub() {
   const { employeeName } = useApp()
   const [view,setView] = useState('learn')
@@ -58,9 +71,10 @@ export default function TrainingHub() {
     <div style={{display:'flex',gap:10,marginBottom:20,flexWrap:'wrap'}}>
       <button style={{...button,background:view==='learn'?'#1d4ed8':'var(--s2)',color:view==='learn'?'white':'var(--tx)'}} onClick={()=>setView('learn')}>📚 Learn the CRM</button>
       <button style={{...button,background:view==='live'?'#1d4ed8':'var(--s2)',color:view==='live'?'white':'var(--tx)'}} onClick={()=>setView('live')}>🖥️ Live Sessions & Recordings</button>
+      <button style={{...button,background:view==='help'?'#1d4ed8':'var(--s2)',color:view==='help'?'white':'var(--tx)'}} onClick={()=>setView('help')}>❓ Help Center</button>
       <a href="/manual" style={{...button,textDecoration:'none'}}>📖 CRM Manual</a>
     </div>
-    {view==='live'?<LiveTraining/>:<>
+    {view==='help'?<TenantHelp/>:view==='live'?<LiveTraining/>:<>
       <div style={{...card,marginBottom:18}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
           <div><strong>Your learning progress</strong><div style={{fontSize:12,color:'var(--t3)',marginTop:4}}>Saved in this browser for your employee profile</div></div>
