@@ -115,6 +115,9 @@ test('isolation by design: help text is fetched from the database, never importe
   const lib = fs.readFileSync('src/lib/helpCenter/tenantHelp.js', 'utf8')
   assert.match(hub, /loadTenantHelp/); assert.match(ai, /loadTenantHelp/); assert.ok(!/tcrHelp|tcrHelpContent/.test(hub + ai))
   assert.match(lib, /from\('training_help_content'\)/); assert.match(lib, /data\.length !== 1/)
+  assert.match(lib, /from\('training_manual_content'\)/)
+  assert.match(lib, /createSignedUrl/)
+  assert.match(lib, /URL\.createObjectURL/)
   assert.match(ai, /adminMode \? null : await loadTenantHelp/)
 })
 test('staged SQL: RLS on, own-tenant select only, no anon access, private bucket, no jobs', () => {
