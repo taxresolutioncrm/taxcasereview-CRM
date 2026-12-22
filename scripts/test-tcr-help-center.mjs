@@ -1,45 +1,50 @@
-// Regression tests for the TCR Training & Help Center content (node --test).
+// Regression tests for the tenant-isolated Training & Help Center (node --test).
+// Content lives in help-content/<office>.json and is served from the database under row-level security.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import * as C from '../src/lib/helpCenter/tcrHelpContent.js'
 
-const cats = new Set(C.HELP_CATEGORIES.map(c => c.id))
-const roles = new Set(C.HELP_ROLES.map(r => r.id))
-test('every topic has English and Spanish title and steps', () => {
-  for (const x of C.HELP_TOPICS) {
-    assert.ok(x.title.en && x.title.es, x.id + ' title')
-    assert.ok(x.steps.en.length > 0 && x.steps.en.length === x.steps.es.length, x.id + ' steps parity')
-    if (x.note) assert.ok(x.note.en && x.note.es, x.id + ' note')
-  }
-})
-test('categories, roles and evidence labels are valid', () => {
-  for (const x of C.HELP_TOPICS) {
-    assert.ok(cats.has(x.cat), x.id + ' cat'); assert.ok(C.HELP_EVIDENCE[x.ev], x.id + ' ev')
-    for (const r of x.roles) assert.ok(roles.has(r), x.id + ' role ' + r)
-  }
-})
-test('topic ids are unique and FAQ/versions have both languages', () => {
-  assert.equal(new Set(C.HELP_TOPICS.map(x => x.id)).size, C.HELP_TOPICS.length)
-  for (const f of C.HELP_FAQ) assert.ok(f.q.en && f.q.es && f.a.en && f.a.es)
-  for (const v of C.HELP_VERSIONS) assert.ok(v.en && v.es)
-})
-test('screenshots and the downloadable manual exist', () => {
-  for (const x of C.HELP_TOPICS) if (x.img) assert.ok(fs.existsSync('public/help/' + x.img), x.img)
-  assert.ok(fs.existsSync('public' + C.HELP_MANUAL_URL))
-})
-test('tenant isolation: no other office name or id appears in TCR content', () => {
-  const text = fs.readFileSync('src/lib/helpCenter/tcrHelpContent.js', 'utf8').toLowerCase()
-  for (const bad of ['centurion', 'nashville', '8fd9a2ac', 'a0000000-0000', 'ydrvncdedgjtcprczwpu']) assert.ok(!text.includes(bad), bad)
-})
-test('verified-finding statements are preserved exactly', () => {
+const load = n => JSON.parse(fs.readFileSync(`help-content/${n}.json`, 'utf8'))
+const TENANTS = { tcr: load('tcr'), taxres: load('taxres'), centurion: load('centurion') }
+const IDS = { tcr: '61a89aef-0e7e-4ea2-b222-44ab2024655a', taxres: 'a0000000-0000-0000-0000-000000000001', centurion: '8fd9a2ac-95df-4bf0-99e9-cda4b20eae4a' }
+const C = TENANTS.tcr
+
+for (const [name, D] of Object.entries(TENANTS)) {
+  const cats = new Set(D.HELP_CATEGORIES.map(c => c.id)), roles = new Set(D.HELP_ROLES.map(r => r.id))
+  test(`[${name}] tenant id, English/Spanish parity, valid categories/roles/evidence`, () => {
+    assert.equal(D.HELP_CRM, name); assert.equal(D.HELP_TENANT, IDS[name])
+    assert.equal(new Set(D.HELP_TOPICS.map(x => x.id)).size, D.HELP_TOPICS.length)
+    for (const x of D.HELP_TOPICS) {
+      assert.ok(x.title.en && x.title.es, x.id); assert.ok(x.steps.en.length > 0 && x.steps.en.length === x.steps.es.length, x.id + ' parity')
+      if (x.note) assert.ok(x.note.en && x.note.es, x.id + ' note')
+      assert.ok(cats.has(x.cat), x.id + ' cat ' + x.cat); assert.ok(D.HELP_EVIDENCE[x.ev], x.id + ' ev')
+      for (const r of x.roles) assert.ok(roles.has(r), x.id + ' role ' + r)
+    }
+    for (const f of D.HELP_FAQ) assert.ok(f.q.en && f.q.es && f.a.en && f.a.es)
+    for (const v of D.HELP_VERSIONS) assert.ok(v.en && v.es)
+    for (const k of Object.keys(D.HELP_UI)) assert.ok(D.HELP_UI[k].en && D.HELP_UI[k].es, 'ui ' + k)
+  })
+  test(`[${name}] no client data patterns (SSN/EIN/email) and no secrets`, () => {
+    const text = JSON.stringify(D)
+    assert.ok(!/\b\d{3}-\d{2}-\d{4}\b/.test(text)); assert.ok(!/\b\d{2}-\d{7}\b/.test(text)); assert.ok(!/[\w.]+@[\w.]+\.[a-z]{2,}/i.test(text))
+    assert.ok(!/eyJ[A-Za-z0-9_-]{20,}|sk_live|service_role|api[_-]?key/i.test(text))
+  })
+  test(`[${name}] never mentions another office's id, name or database`, () => {
+    const text = JSON.stringify(D).toLowerCase()
+    for (const [other, id] of Object.entries(IDS)) if (other !== name) assert.ok(!text.includes(id.slice(0, 8)), name + ' contains ' + other + ' id')
+    for (const bad of ['nashville', 'ydrvncdedgjtcprczwpu', 'mpxgxfqdbquzkrvvejkh', 'gmail', 'refresh_token']) assert.ok(!text.includes(bad), bad)
+    if (name !== 'tcr') for (const bad of ['tcr', 'tax case review']) assert.ok(!text.includes(bad), name + ' mentions ' + bad)
+    if (name !== 'centurion') assert.ok(!text.includes('centurion'), name + ' mentions centurion')
+  })
+}
+test('verified-finding statements are preserved exactly (TCR)', () => {
   const all = JSON.stringify(C.HELP_TOPICS) + JSON.stringify(C.HELP_FAQ)
   assert.match(all, /not synchronized/); assert.match(all, /does not make the client inactive/)
   assert.match(all, /Assigned To/); assert.match(all, /not be notified when a client uploads/); assert.match(all, /switched off/)
 })
-test('no client data patterns (SSN/EIN/email) in content', () => {
-  const text = fs.readFileSync('src/lib/helpCenter/tcrHelpContent.js', 'utf8')
-  assert.ok(!/\b\d{3}-\d{2}-\d{4}\b/.test(text)); assert.ok(!/\b\d{2}-\d{7}\b/.test(text)); assert.ok(!/[\w.]+@[\w.]+\.[a-z]{2,}/i.test(text))
+test('TCR screenshots/manual are not in public/ (they are served per tenant)', () => {
+  assert.ok(!fs.existsSync('public/help'))
+  for (const n of Object.keys(TENANTS)) if (n === 'tcr') assert.ok(fs.existsSync(`help-content/manuals/tcr/${TENANTS.tcr.HELP_MANUAL_FILE}`))
 })
 
 // ── Phase 5: AI documentation retrieval ─────────────────────────────────────
@@ -76,7 +81,6 @@ test('AI context block: labels evidence, names section, forbids actions, within 
 test('AI context: role filter hides management-only topics from a Para', () => {
   assert.ok(!ask('How do I use the Quick Actions?', { role: 'para' }).includes('quick-actions'))
   assert.ok(ask('How do I use the Quick Actions?', { role: 'associate' }).includes('quick-actions'))
-  assert.equal(C.HELP_TENANT, '61a89aef-0e7e-4ea2-b222-44ab2024655a')
   assert.equal(roleToHelpRole('Para'), 'para'); assert.equal(roleToHelpRole('Manager'), 'management'); assert.equal(roleToHelpRole('No Access'), 'all')
 })
 test('AI context never trips the ai-chat sensitive-context filter and never contains another office', () => {
@@ -87,10 +91,35 @@ test('AI context never trips the ai-chat sensitive-context filter and never cont
   }
 })
 
-test('tenant gate: Help Center and AI context are only used for the TCR tenant', () => {
+test('AI retrieval works per tenant and only from that tenant\'s content', () => {
+  const tx = retrieveHelp('How do I turn off a department for an office?', TENANTS.taxres, { role: 'admin' }).map(x => x.id)
+  assert.ok(tx.includes('departments'))
+  assert.ok(retrieveHelp('Who can open the Command Center?', TENANTS.taxres, { role: 'admin' }).map(x => x.id).includes('command-center'))
+  assert.ok(retrieveHelp('Why can\'t I see bookkeeping?', TENANTS.centurion, { role: 'all' }).map(x => x.id).includes('workspace'))
+  assert.ok(retrieveHelp('How do I sign in to the Centurion CRM?', TENANTS.centurion, { role: 'all' }).map(x => x.id).includes('sign-in'))
+  // a TCR-only subject is not answered from another office's content
+  assert.ok(!/book whip|section reports/i.test(buildTrainingContext('How do I open the Book Whip report?', TENANTS.centurion, { role: 'management' })))
+  assert.ok(!/section departments|Command Center/.test(buildTrainingContext('How do I turn off a department for an office?', TENANTS.centurion, { role: 'admin' })))
+  assert.ok(!/section departments|Command Center/.test(buildTrainingContext('How do I turn off a department for an office?', TENANTS.tcr, { role: 'admin' })))
+  assert.equal(roleToHelpRole('Sales Rep'), 'sales')
+  assert.ok(retrieveHelp('Where are the sales pages?', TENANTS.centurion, { role: 'sales' }).map(x => x.id).includes('sales-pages'))
+  assert.ok(!retrieveHelp('Where are the sales pages?', TENANTS.centurion, { role: 'all' }).map(x => x.id).includes('sales-pages'))
+})
+test('isolation by design: help text is fetched from the database, never imported into the app bundle', () => {
+  const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name])
+  for (const f of walk('src').filter(f => /\.(jsx?|css|json)$/.test(f))) {
+    const t = fs.readFileSync(f, 'utf8')
+    assert.ok(!/help-content\//.test(t), f + ' imports help-content')
+  }
   const hub = fs.readFileSync('src/pages/TrainingHub.jsx', 'utf8'), ai = fs.readFileSync('src/components/AIAssistant.jsx', 'utf8')
-  const hc = fs.readFileSync('src/pages/HelpCenter.jsx', 'utf8')
-  assert.match(hub, /allowed=\{myTenantId===tcrHelp\.HELP_TENANT\}/)
-  assert.match(ai, /appTenant === tcrHelp\.HELP_TENANT/); assert.match(ai, /!adminMode/)
-  assert.match(hc, /if \(!allowed\) return/)
+  const lib = fs.readFileSync('src/lib/helpCenter/tenantHelp.js', 'utf8')
+  assert.match(hub, /loadTenantHelp/); assert.match(ai, /loadTenantHelp/); assert.ok(!/tcrHelp|tcrHelpContent/.test(hub + ai))
+  assert.match(lib, /from\('training_help_content'\)/); assert.match(lib, /data\.length !== 1/)
+  assert.match(ai, /adminMode \? null : await loadTenantHelp/)
+})
+test('staged SQL: RLS on, own-tenant select only, no anon access, private bucket, no jobs', () => {
+  const sql = fs.readFileSync('supabase/sandbox_training_help/001_training_help_content.sql', 'utf8')
+  assert.match(sql, /enable row level security/); assert.match(sql, /tenant_id = \(select public\.current_tenant_id\(\)\)/)
+  assert.match(sql, /revoke all on public\.training_help_content from anon/); assert.match(sql, /values \('training-manuals','training-manuals', false\)/)
+  assert.ok(!/for (insert|update|delete|all)/i.test(sql)); assert.ok(!/cron\.|pg_cron|create trigger/i.test(sql))
 })

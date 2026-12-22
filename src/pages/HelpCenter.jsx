@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getStoredLanguage } from '../lib/i18n'
 
-export default function HelpCenter({ content, allowed = true }) {
+export default function HelpCenter({ content, allowed = true, onDownload }) {
   const C = content
   const [lang, setLang] = useState(() => getStoredLanguage())
   const [q, setQ] = useState('')
@@ -36,7 +36,9 @@ export default function HelpCenter({ content, allowed = true }) {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 14 }}>
         <h2 style={{ fontSize: 20, margin: 0, flex: '1 1 220px' }}>{U('title')}</h2>
         <span style={{ fontSize: 12, color: 'var(--t3)' }}>{U('draft')} · v{C.HELP_VERSION}</span>
-        <a href={C.HELP_MANUAL_URL} download style={{ ...ctl, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>📥 {U('download')}</a>
+        {onDownload
+          ? <button type="button" onClick={onDownload} data-testid="help-download" style={{ ...ctl, cursor: 'pointer' }}>📥 {U('download')}</button>
+          : <a href={C.HELP_MANUAL_URL} download data-testid="help-download" style={{ ...ctl, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>📥 {U('download')}</a>}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 10, marginBottom: 16 }}>
         <input type="search" aria-label={U('search')} placeholder={U('search')} value={q} onChange={e => setQ(e.target.value)} style={{ ...ctl, gridColumn: 'span 2' }} data-testid="help-search" />

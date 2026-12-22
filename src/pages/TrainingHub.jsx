@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext'
 import LiveTraining from './Training'
 import { FIRM } from '../lib/firmBranding'
 import HelpCenter from './HelpCenter'
-import * as tcrHelp from '../lib/helpCenter/tcrHelpContent'
+import { loadTenantHelp, getManualUrl } from '../lib/helpCenter/tenantHelp'
 
 const LESSONS = [
   { id:'orientation', title:'Getting started in CRM', area:'Basics', minutes:4, path:'/dashboard',
@@ -32,6 +32,17 @@ const LESSONS = [
     question:'What is the difference between Learn and Live Sessions?', options:['They are identical','Learn has guided lessons; Live Sessions supports screen sharing','Learn changes client permissions'], correct:1 },
 ]
 const doneKey = (name, firm) => 'taxres-family-learning-v1:' + (firm || 'office') + ':' + (name || 'employee').toLowerCase().trim()
+// Loads this office's own help content from the database (row-level security returns only this tenant's row).
+function TenantHelp() {
+  const [content,setContent] = useState(undefined) // undefined = loading, null = none for this office
+  useEffect(()=>{ let on=true; loadTenantHelp().then(c=>{ if(on) setContent(c) }); return ()=>{ on=false } },[])
+  const es = (typeof localStorage!=='undefined' && localStorage.getItem('tcr-language')==='es')
+  if (content===undefined) return <p role="status" data-testid="help-loading">{es?'Cargando la ayuda de su oficina…':'Loading help for your office…'}</p>
+  if (content===null) return <p role="status" data-testid="help-unavailable">{es?'La ayuda de esta oficina todavía no está disponible.':'Help for this office is not available yet.'}</p>
+  const download = async () => { const url = await getManualUrl(content); if (url) window.open(url,'_blank','noopener'); }
+  return <HelpCenter content={content} allowed onDownload={download}/>
+}
+
 export default function TrainingHub() {
   const { employeeName } = useApp()
   const [view,setView] = useState('learn')
@@ -63,7 +74,7 @@ export default function TrainingHub() {
       <button style={{...button,background:view==='help'?'#1d4ed8':'var(--s2)',color:view==='help'?'white':'var(--tx)'}} onClick={()=>setView('help')}>❓ Help Center</button>
       <a href="/manual" style={{...button,textDecoration:'none'}}>📖 CRM Manual</a>
     </div>
-    {view==='help'?<HelpCenter content={tcrHelp} allowed={myTenantId===tcrHelp.HELP_TENANT}/>:view==='live'?<LiveTraining/>:<>
+    {view==='help'?<TenantHelp/>:view==='live'?<LiveTraining/>:<>
       <div style={{...card,marginBottom:18}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
           <div><strong>Your learning progress</strong><div style={{fontSize:12,color:'var(--t3)',marginTop:4}}>Saved in this browser for your employee profile</div></div>

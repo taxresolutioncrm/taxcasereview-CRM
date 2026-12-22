@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getStoredLanguage } from '../lib/i18n'
 import { useApp } from '../context/AppContext'
-import * as tcrHelp from '../lib/helpCenter/tcrHelpContent'
+import { loadTenantHelp } from '../lib/helpCenter/tenantHelp'
 import { buildTrainingContext, roleToHelpRole } from '../lib/helpCenter/helpRetrieval'
 
 const SUGGESTED = [
@@ -140,6 +140,8 @@ export default function AIAssistant({ adminMode = false, externalOpen, onExterna
       const token = session?.access_token
       if (!token) throw new Error('Your session is no longer active. Please sign in again.')
 
+      // This office's own approved help (row-level security returns only this tenant's row; null if none).
+      const trainingHelp = adminMode ? null : await loadTenantHelp()
       const res = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL || 'https://mpxgxfqdbquzkrvvejkh.supabase.co'}/functions/v1/ai-chat`,
         {
@@ -150,7 +152,7 @@ export default function AIAssistant({ adminMode = false, externalOpen, onExterna
           },
           body: JSON.stringify({
             message: language === 'es' ? `Responde completamente en español profesional. Mantén sin traducir los nombres propios, números de formularios del IRS, secciones del código y siglas tributarias cuando corresponda.\n\n${msg}` : msg,
-            context: ((!adminMode && appTenant === tcrHelp.HELP_TENANT) ? buildTrainingContext(msg, tcrHelp, { lang: language, role: roleToHelpRole(appRole) }) : '') + getPageContext().slice(0, (!adminMode && appTenant === tcrHelp.HELP_TENANT) ? 2600 : 3000),
+            context: (trainingHelp ? buildTrainingContext(msg, trainingHelp, { lang: language, role: roleToHelpRole(appRole) }) : '') + getPageContext().slice(0, (!adminMode && !!trainingHelp) ? 2600 : 3000),
             history: nextMessages.slice(-10, -1),
           }),
         }

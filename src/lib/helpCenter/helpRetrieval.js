@@ -4,7 +4,7 @@
 const STOP = new Set(('the a an and or of to in on for with is are do does how i my me can what where when which it this that '
   + 'el la los las un una y o de del en para con es son como mi me puedo que donde cuando cual lo esto eso se al por').split(' '))
 const ROLE_MAP = { 'Tax Associate': 'associate', EA: 'associate', CPA: 'associate', Attorney: 'associate', Para: 'para',
-  Manager: 'management', 'Sales Manager': 'management', Admin: 'admin', 'Super Admin': 'admin' }
+  Manager: 'management', 'Sales Manager': 'management', 'Sales Rep': 'sales', Admin: 'admin', 'Super Admin': 'admin' }
 
 export function roleToHelpRole(access) { return ROLE_MAP[access] || 'all' }
 export function tokens(text) {

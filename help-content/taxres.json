@@ -1,0 +1,441 @@
+{
+ "HELP_CRM": "taxres",
+ "HELP_TENANT": "a0000000-0000-0000-0000-000000000001",
+ "HELP_VERSION": "0.1 Draft",
+ "HELP_DATE": "2026-12-22",
+ "HELP_MANUAL_FILE": "TaxRes_CRM_Platform_Admin_Manual_v0.1_Draft.pdf",
+ "HELP_CATEGORIES": [
+  {
+   "id": "start",
+   "en": "Getting started",
+   "es": "Primeros pasos"
+  },
+  {
+   "id": "offices",
+   "en": "Offices and tenants",
+   "es": "Oficinas e inquilinos"
+  },
+  {
+   "id": "people",
+   "en": "Users and permissions",
+   "es": "Usuarios y permisos"
+  },
+  {
+   "id": "config",
+   "en": "Configuration",
+   "es": "Configuración"
+  },
+  {
+   "id": "ops",
+   "en": "Support and operations",
+   "es": "Soporte y operaciones"
+  },
+  {
+   "id": "work",
+   "en": "Shared CRM work",
+   "es": "Trabajo compartido del CRM"
+  }
+ ],
+ "HELP_ROLES": [
+  {
+   "id": "all",
+   "en": "Everyone",
+   "es": "Todos"
+  },
+  {
+   "id": "management",
+   "en": "Management",
+   "es": "Gerencia"
+  },
+  {
+   "id": "admin",
+   "en": "Administrator",
+   "es": "Administrador"
+  }
+ ],
+ "HELP_EVIDENCE": {
+  "source": {
+   "en": "Confirmed in the CRM code (not clicked through)",
+   "es": "Confirmado en el código del CRM (no probado en pantalla)"
+  },
+  "db": {
+   "en": "Confirmed in the code and a read-only database check on Dec 22, 2026",
+   "es": "Confirmado en el código y en una revisión de solo lectura de la base de datos el 22 de dic. de 2026"
+  },
+  "notverified": {
+   "en": "Not verified — do not promise this to a client",
+   "es": "No verificado — no se lo prometa a un cliente"
+  }
+ },
+ "HELP_UI": {
+  "title": {
+   "en": "Training & Help Center",
+   "es": "Centro de capacitación y ayuda"
+  },
+  "draft": {
+   "en": "Draft — pending management approval",
+   "es": "Borrador — pendiente de aprobación de la gerencia"
+  },
+  "search": {
+   "en": "Search the help topics",
+   "es": "Buscar en los temas de ayuda"
+  },
+  "category": {
+   "en": "Category",
+   "es": "Categoría"
+  },
+  "role": {
+   "en": "Role",
+   "es": "Rol"
+  },
+  "all": {
+   "en": "All",
+   "es": "Todas"
+  },
+  "steps": {
+   "en": "Steps",
+   "es": "Pasos"
+  },
+  "none": {
+   "en": "No topics match your search.",
+   "es": "Ningún tema coincide con su búsqueda."
+  },
+  "faq": {
+   "en": "FAQ and troubleshooting",
+   "es": "Preguntas frecuentes y solución de problemas"
+  },
+  "versions": {
+   "en": "Version history",
+   "es": "Historial de versiones"
+  },
+  "download": {
+   "en": "Download the manual (PDF)",
+   "es": "Descargar el manual (PDF)"
+  },
+  "screenshot": {
+   "en": "Show screenshot",
+   "es": "Mostrar captura"
+  },
+  "hide": {
+   "en": "Hide screenshot",
+   "es": "Ocultar captura"
+  },
+  "evidence": {
+   "en": "How this was checked",
+   "es": "Cómo se verificó"
+  },
+  "lang": {
+   "en": "Language",
+   "es": "Idioma"
+  },
+  "unavailable": {
+   "en": "Help topics for your office are not available yet.",
+   "es": "Los temas de ayuda de su oficina aún no están disponibles."
+  },
+  "loading": {
+   "en": "Loading help for your office…",
+   "es": "Cargando la ayuda de su oficina…"
+  }
+ },
+ "HELP_TOPICS": [
+  {
+   "id": "what-is-taxres",
+   "cat": "start",
+   "roles": [
+    "all"
+   ],
+   "ev": "source",
+   "title": {
+    "en": "What the TaxRes office is",
+    "es": "Qué es la oficina TaxRes"
+   },
+   "steps": {
+    "en": [
+     "The TaxRes office is the platform administration office (code ADMIN) inside the shared CRM. It is not documented as a separate tax-resolution practice.",
+     "TaxRes staff sign in to the CRM like any office and use the same sidebar, permissions and Settings.",
+     "Platform-wide control (all offices) is done in the Command Center, which is separate from this office’s CRM screens."
+    ],
+    "es": [
+     "La oficina TaxRes es la oficina de administración de la plataforma (código ADMIN) dentro del CRM compartido. No está documentada como una práctica independiente de resolución fiscal.",
+     "El personal de TaxRes inicia sesión en el CRM como cualquier oficina y usa la misma barra lateral, permisos y Configuración.",
+     "El control de toda la plataforma (todas las oficinas) se hace en el Centro de Comando, que es independiente de las pantallas del CRM de esta oficina."
+    ]
+   },
+   "note": {
+    "en": "Only workflows TaxRes staff actually use are documented here. If TaxRes starts running client casework, tell management so a casework section can be added.",
+    "es": "Aquí solo se documentan los flujos que el personal de TaxRes realmente usa. Si TaxRes empieza a atender casos de clientes, avise a la gerencia para agregar una sección de casos."
+   }
+  },
+  {
+   "id": "command-center",
+   "cat": "offices",
+   "roles": [
+    "admin"
+   ],
+   "ev": "source",
+   "title": {
+    "en": "Command Center access (platform owners only)",
+    "es": "Acceso al Centro de Comando (solo propietarios de la plataforma)"
+   },
+   "steps": {
+    "en": [
+     "The Command Center is the platform control plane (RomyLabs Command Center, path /crm-admin).",
+     "Only the four platform-owner email accounts built into the CRM can open it. Everyone else is not authorized, whatever their office role.",
+     "Its sidebar sections are: Overview, Email, Calendar, Tasks, Command Center, Traffic Coverage, Credential Vault, Communications, Meet & Training, Chat (All), + New Office, Offices, Office Departments, E-Signatures, Demo Mgmt, Employees, Support, Audit Log and Billing.",
+     "Opening the Command Center clears any saved office ‘Jump In’ session so an office’s data never carries into it."
+    ],
+    "es": [
+     "El Centro de Comando es el plano de control de la plataforma (RomyLabs Command Center, ruta /crm-admin).",
+     "Solo las cuatro cuentas de correo de propietarios de la plataforma integradas en el CRM pueden abrirlo. Nadie más está autorizado, sin importar su rol en la oficina.",
+     "Sus secciones son: Overview, Email, Calendar, Tasks, Command Center, Traffic Coverage, Credential Vault, Communications, Meet & Training, Chat (All), + New Office, Offices, Office Departments, E-Signatures, Demo Mgmt, Employees, Support, Audit Log y Billing.",
+     "Al abrir el Centro de Comando se borra cualquier sesión ‘Jump In’ guardada para que los datos de una oficina no pasen a él."
+    ]
+   },
+   "note": {
+    "en": "The section names are confirmed in the code. What each section does when used was not clicked through.",
+    "es": "Los nombres de las secciones están confirmados en el código. No se probó lo que hace cada sección al usarla."
+   }
+  },
+  {
+   "id": "offices-demo",
+   "cat": "offices",
+   "roles": [
+    "admin"
+   ],
+   "ev": "source",
+   "title": {
+    "en": "Offices list and demo ‘Jump In’",
+    "es": "Lista de oficinas y ‘Jump In’ de demostración"
+   },
+   "steps": {
+    "en": [
+     "Offices (and Demo Mgmt) list offices from the platform overview.",
+     "For a TaxRes-family demo office, Jump In creates a temporary admin session token and opens that demo workspace in a new tab.",
+     "For separate product CRMs, the button opens the app address registered for that product instead.",
+     "Close the Jump In tab when finished; opening the Command Center again clears the saved session."
+    ],
+    "es": [
+     "Offices (y Demo Mgmt) enumera las oficinas desde el resumen de la plataforma.",
+     "Para una oficina de demostración de la familia TaxRes, Jump In crea un token temporal de sesión de administrador y abre ese espacio en una pestaña nueva.",
+     "Para CRMs de producto independientes, el botón abre la dirección de la aplicación registrada para ese producto.",
+     "Cierre la pestaña de Jump In al terminar; al abrir de nuevo el Centro de Comando se borra la sesión guardada."
+    ]
+   },
+   "note": {
+    "en": "Not tested live. Do not Jump In to a real office just to test it.",
+    "es": "No probado en vivo. No use Jump In en una oficina real solo para probarlo."
+   }
+  },
+  {
+   "id": "new-office",
+   "cat": "offices",
+   "roles": [
+    "admin"
+   ],
+   "ev": "notverified",
+   "title": {
+    "en": "Add a new office",
+    "es": "Agregar una oficina nueva"
+   },
+   "steps": {
+    "en": [
+     "The Command Center has a + New Office page that calls the provision-tenant function.",
+     "Use it only for a real, approved new office. Do not run it to practice."
+    ],
+    "es": [
+     "El Centro de Comando tiene una página + New Office que llama a la función provision-tenant.",
+     "Úsela solo para una oficina nueva real y aprobada. No la ejecute para practicar."
+    ]
+   },
+   "note": {
+    "en": "The steps and results of provisioning were not verified.",
+    "es": "No se verificaron los pasos ni los resultados del aprovisionamiento."
+   }
+  },
+  {
+   "id": "departments",
+   "cat": "config",
+   "roles": [
+    "admin"
+   ],
+   "ev": "db",
+   "title": {
+    "en": "Choose which areas an office sees (Departments)",
+    "es": "Elegir qué áreas ve una oficina (Departamentos)"
+   },
+   "steps": {
+    "en": [
+     "Platform owners open Office Departments (Command Center, or Settings → Departments).",
+     "Choose the office, then turn on or off: Tax Resolution, Tax Preparation, Bookkeeping & Accounting, Business Formation, HR & Payroll, Sales & Performance. HR & Payroll also has Time tracking and Payroll switches.",
+     "Save. The office’s sidebar then shows the daily tools plus the areas that are on."
+    ],
+    "es": [
+     "Los propietarios de la plataforma abren Office Departments (Centro de Comando, o Settings → Departments).",
+     "Elija la oficina y active o desactive: Tax Resolution, Tax Preparation, Bookkeeping & Accounting, Business Formation, HR & Payroll, Sales & Performance. HR & Payroll también tiene opciones de Time tracking y Payroll.",
+     "Guarde. La barra lateral de la oficina mostrará las herramientas diarias más las áreas activadas."
+    ]
+   },
+   "note": {
+    "en": "This changes what is shown, not what is allowed. Employee permissions and database security still decide access, and hidden pages may still open by direct link if the employee is permitted. A read-only check on Dec 22, 2026 found a configuration row for this office.",
+    "es": "Esto cambia lo que se muestra, no lo que se permite. Los permisos del empleado y la seguridad de la base de datos siguen decidiendo el acceso, y las páginas ocultas pueden abrirse por enlace directo si el empleado tiene permiso. Una revisión de solo lectura del 22 de dic. de 2026 encontró una fila de configuración para esta oficina."
+   }
+  },
+  {
+   "id": "users-permissions",
+   "cat": "people",
+   "roles": [
+    "management",
+    "admin"
+   ],
+   "ev": "source",
+   "title": {
+    "en": "Users, roles and permissions",
+    "es": "Usuarios, roles y permisos"
+   },
+   "steps": {
+    "en": [
+     "Open Employees (or Settings → Users) to see your office’s employees.",
+     "Each employee has a role and access level and permission switches for areas such as Leads, Clients, Billing, Schedule, Documents, Reports, HR, Settings, Communications and IRS.",
+     "Invite a new employee from the Employees page. They receive an email with a secure link to set their own password.",
+     "Review permissions when someone changes jobs and when they leave."
+    ],
+    "es": [
+     "Abra Employees (o Settings → Users) para ver a los empleados de su oficina.",
+     "Cada empleado tiene un rol, un nivel de acceso e interruptores de permiso para áreas como Leads, Clients, Billing, Schedule, Documents, Reports, HR, Settings, Communications e IRS.",
+     "Invite a un empleado nuevo desde la página Employees. Recibe un correo con un enlace seguro para crear su propia contraseña.",
+     "Revise los permisos cuando alguien cambie de puesto y cuando se vaya."
+    ]
+   },
+   "note": {
+    "en": "Which roles may change permissions was not tested.",
+    "es": "No se probó qué roles pueden cambiar permisos."
+   }
+  },
+  {
+   "id": "settings-tabs",
+   "cat": "config",
+   "roles": [
+    "admin"
+   ],
+   "ev": "source",
+   "title": {
+    "en": "Settings tabs",
+    "es": "Pestañas de Configuración"
+   },
+   "steps": {
+    "en": [
+     "Administrators see: Firm, Integrations, Booking, Branding, Import, Users, Security, Storage, Statuses, Billing and Uptime.",
+     "Other employees see: My Signature, Security and Uptime.",
+     "Platform owners also see Departments."
+    ],
+    "es": [
+     "Los administradores ven: Firm, Integrations, Booking, Branding, Import, Users, Security, Storage, Statuses, Billing y Uptime.",
+     "Los demás empleados ven: My Signature, Security y Uptime.",
+     "Los propietarios de la plataforma también ven Departments."
+    ]
+   },
+   "note": {
+    "en": "Tab names are confirmed in the code. Changing integrations, email or payment settings was not tested and should be left to the platform owner.",
+    "es": "Los nombres de las pestañas están confirmados en el código. No se probó cambiar integraciones, correo o pagos; deje esto al propietario de la plataforma."
+   }
+  },
+  {
+   "id": "support-ops",
+   "cat": "ops",
+   "roles": [
+    "admin"
+   ],
+   "ev": "source",
+   "title": {
+    "en": "Support, audit log and billing",
+    "es": "Soporte, registro de auditoría y facturación"
+   },
+   "steps": {
+    "en": [
+     "Support lists support requests; Audit Log lists recorded platform actions; Billing covers office billing.",
+     "Employees (Command Center) shows staff across offices; Chat (All) and E-Signatures are also in the sidebar.",
+     "Keep client data out of support notes and chats."
+    ],
+    "es": [
+     "Support enumera las solicitudes de soporte; Audit Log, las acciones registradas de la plataforma; Billing, la facturación de las oficinas.",
+     "Employees (Centro de Comando) muestra al personal de todas las oficinas; Chat (All) y E-Signatures también están en la barra lateral.",
+     "No ponga datos de clientes en notas de soporte ni chats."
+    ]
+   },
+   "note": {
+    "en": "Only the section names and the existence of each page are confirmed. How each page behaves was not tested.",
+    "es": "Solo están confirmados los nombres de las secciones y que cada página existe. No se probó cómo funciona cada una."
+   }
+  },
+  {
+   "id": "shared-work",
+   "cat": "work",
+   "roles": [
+    "all"
+   ],
+   "ev": "source",
+   "title": {
+    "en": "Everyday client and task work",
+    "es": "Trabajo diario con clientes y tareas"
+   },
+   "steps": {
+    "en": [
+     "Use the Clients page or global search to find a record.",
+     "Add a task from a client file; you can choose who it is assigned to.",
+     "Notes written inside a case stay in that case; the client’s Notes tab is separate.",
+     "Documents are saved from the client’s Docs tab."
+    ],
+    "es": [
+     "Use la página Clients o la búsqueda global para encontrar un registro.",
+     "Agregue una tarea desde el archivo del cliente; puede elegir a quién se asigna.",
+     "Las notas escritas dentro de un caso se quedan en ese caso; la pestaña Notes del cliente es independiente.",
+     "Los documentos se guardan desde la pestaña Docs del cliente."
+    ]
+   },
+   "note": {
+    "en": "These behave the same as in other offices because the code is shared. They were confirmed in the code, not clicked through.",
+    "es": "Funcionan igual que en otras oficinas porque el código es compartido. Se confirmaron en el código, no se probaron en pantalla."
+   }
+  }
+ ],
+ "HELP_FAQ": [
+  {
+   "q": {
+    "en": "Can any TaxRes employee open the Command Center?",
+    "es": "¿Puede cualquier empleado de TaxRes abrir el Centro de Comando?"
+   },
+   "a": {
+    "en": "No. Only the four platform-owner accounts built into the CRM can. Office role or permissions do not change that.",
+    "es": "No. Solo las cuatro cuentas de propietarios de la plataforma integradas en el CRM. El rol o los permisos de la oficina no cambian eso."
+   }
+  },
+  {
+   "q": {
+    "en": "If I turn off a department, are people blocked?",
+    "es": "Si desactivo un departamento, ¿se bloquea a las personas?"
+   },
+   "a": {
+    "en": "No. Departments change what is shown. Permissions and database security still control access, and a permitted person may still open a page by its direct link.",
+    "es": "No. Los departamentos cambian lo que se muestra. Los permisos y la seguridad de la base de datos siguen controlando el acceso, y una persona con permiso aún puede abrir una página por su enlace directo."
+   }
+  },
+  {
+   "q": {
+    "en": "Does this help cover other offices’ workflows?",
+    "es": "¿Esta ayuda cubre los flujos de otras oficinas?"
+   },
+   "a": {
+    "en": "No. This help covers TaxRes administration only. Each office has its own help.",
+    "es": "No. Esta ayuda cubre solo la administración de TaxRes. Cada oficina tiene su propia ayuda."
+   }
+  }
+ ],
+ "HELP_VERSIONS": [
+  {
+   "v": "0.1 Draft",
+   "date": "2026-12-22",
+   "en": "First draft from the CRM source and read-only database checks. Management approval pending.",
+   "es": "Primer borrador a partir del código del CRM y revisiones de solo lectura de la base de datos. Pendiente la aprobación de la gerencia."
+  }
+ ]
+}

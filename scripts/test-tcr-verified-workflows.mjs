@@ -49,6 +49,6 @@ test('reports include Unviewed Accounts and Book Whip tabs', () => {
   assert.match(reports, /key:'unviewed'/); assert.match(reports, /key:'bookwhip'/)
 })
 test('documentation work must not touch Gmail: help files reference no mail code', () => {
-  for (const f of ['src/pages/HelpCenter.jsx', 'src/lib/helpCenter/tcrHelpContent.js', 'src/lib/helpCenter/helpRetrieval.js'])
+  for (const f of ['src/pages/HelpCenter.jsx', 'src/lib/helpCenter/tenantHelp.js', 'src/lib/helpCenter/helpRetrieval.js'])
     assert.ok(!/gmail|oauth|refresh_token|client_secret/i.test(rd(f)), f)
 })
