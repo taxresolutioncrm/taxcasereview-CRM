@@ -454,7 +454,7 @@ export default function Login() {
     }
   }
 
-  const firmName = branding?.firm_name || (isAdminHost ? 'RomyLabs' : 'Tax Case Review')
+  const firmName = branding?.firm_name || (isAdminHost ? 'RomyLabs' : 'TaxRes CRM')
   const logoUrl = branding?.logo_url || (isAdminHost ? '/romylabs-logo.png' : '/taxrescrm-logo.png')
   const isCenturionBrand = isCenturionHost
     || branding?.firm_name === 'Centurion Firm'
