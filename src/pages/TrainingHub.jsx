@@ -39,7 +39,7 @@ function TenantHelp() {
   const es = (typeof localStorage!=='undefined' && localStorage.getItem('tcr-language')==='es')
   if (content===undefined) return <p role="status" data-testid="help-loading">{es?'Cargando la ayuda de su oficina…':'Loading help for your office…'}</p>
   if (content===null) return <p role="status" data-testid="help-unavailable">{es?'La ayuda de esta oficina todavía no está disponible.':'Help for this office is not available yet.'}</p>
-  const download = async () => { const url = await getManualUrl(content); if (url) window.open(url,'_blank','noopener'); }
+  const download = async () => { const url = await getManualUrl(content); if (url) window.open(url,'_blank','noopener'); else window.alert(es?'El manual todavía no está disponible para su oficina.':'The manual is not available for your office yet.') }
   return <HelpCenter content={content} allowed onDownload={download}/>
 }
 
