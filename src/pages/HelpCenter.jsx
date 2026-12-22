@@ -47,7 +47,7 @@ export default function HelpCenter({ content, allowed = true, onDownload }) {
           {C.HELP_CATEGORIES.map(c => <option key={c.id} value={c.id}>{t(c)}</option>)}
         </select>
         <select aria-label={U('role')} value={role} onChange={e => setRole(e.target.value)} style={ctl} data-testid="help-role">
-          {C.HELP_ROLES.map(r => <option key={r.id} value={r.id}>{U('role')}: {t(r)}</option>)}
+          {C.HELP_ROLES.map(r => <option key={r.id} value={r.id}>{t(r)}</option>)}
         </select>
       </div>
       {topics.length === 0 && <p role="status">{U('none')}</p>}
