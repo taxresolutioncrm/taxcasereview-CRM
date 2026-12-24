@@ -1,5 +1,7 @@
 import {serve} from 'https://deno.land/std@0.177.0/http/server.ts'
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2'
+import {flushNotices,invoiceForPaymentIntent,receiptForPaymentIntent,recordInvoice,stripeReader}
+  from '../_shared/romylabs-stripe-core.ts'
 // This function intentionally has NO browser CORS. Stripe webhooks have no JWT;
 // authenticity comes from raw-body signature verification with replay protection.
 const root=Deno.env.get('SUPABASE_URL')||''
@@ -24,42 +26,6 @@ async function signatureOkay(raw:string,header:string,secret:string){
   return values.some(x=>safeEqual(hex,x))
 }
 
-const ownerReceiptAddress='info@romylabs.com'
-const escHtml=(v:unknown)=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
-const money=(cents:number,currency='usd')=>new Intl.NumberFormat('en-US',{style:'currency',currency:String(currency||'usd').toUpperCase()}).format((Number(cents)||0)/100)
-async function sendOwnerPaymentReceipt(db:any,event:any){
-  const obj=event?.data?.object||{}
-  let amount=0,currency='usd',customer='Unknown customer',customerEmail='',invoiceId='',invoiceNumber='',paymentId='',product='',paidAt='',hostedUrl=''
-  if(event.type==='invoice.paid'){
-    amount=Number(obj.amount_paid||0); currency=String(obj.currency||'usd')
-    customer=String(obj.customer_name||obj.customer||'Unknown customer')
-    customerEmail=String(obj.customer_email||'')
-    invoiceId=String(obj.id||''); invoiceNumber=String(obj.number||'')
-    paymentId=String(obj.payment_intent||'')
-    product=String(obj.lines?.data?.[0]?.description||obj.description||'RomyLabs payment')
-    paidAt=new Date(Number(obj.status_transitions?.paid_at||obj.created||Math.floor(Date.now()/1000))*1000).toISOString()
-    hostedUrl=String(obj.hosted_invoice_url||'')
-  }else if(event.type==='payment_intent.succeeded' && !obj.invoice){
-    amount=Number(obj.amount_received||obj.amount||0); currency=String(obj.currency||'usd')
-    customer=String(obj.metadata?.customer_name||obj.shipping?.name||obj.customer||'RomyLabs customer')
-    customerEmail=String(obj.receipt_email||obj.metadata?.customer_email||'')
-    paymentId=String(obj.id||'')
-    product=String(obj.description||obj.metadata?.product||obj.metadata?.product_name||'RomyLabs payment')
-    paidAt=new Date(Number(obj.created||Math.floor(Date.now()/1000))*1000).toISOString()
-  }else return
-  if(!amount||String(currency).toLowerCase()!=='usd') return
-  const subject=`RomyLabs payment received — ${money(amount,currency)} — ${customer}`
-  const rows=[
-    ['Customer',customer],['Customer email',customerEmail||'—'],['Amount',money(amount,currency)],
-    ['Product / description',product||'—'],['Paid at',paidAt],['Invoice',invoiceNumber||invoiceId||'—'],
-    ['Payment ID',paymentId||'—'],['Stripe event',String(event.id||'—')]
-  ]
-  const html=`<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#172033"><h2 style="margin-bottom:6px">RomyLabs Payment Receipt</h2><p style="margin-top:0;color:#64748b">Owner copy for your payment tally.</p><div style="font-size:28px;font-weight:800;margin:20px 0">${escHtml(money(amount,currency))}</div><table style="width:100%;border-collapse:collapse">${rows.map(([k,v])=>`<tr><td style="padding:8px;border-bottom:1px solid #e5e7eb;color:#64748b;width:38%">${escHtml(k)}</td><td style="padding:8px;border-bottom:1px solid #e5e7eb;font-weight:600">${escHtml(v)}</td></tr>`).join('')}</table>${hostedUrl?`<p style="margin-top:20px"><a href="${escHtml(hostedUrl)}">View Stripe invoice</a></p>`:''}<p style="font-size:12px;color:#94a3b8;margin-top:22px">This is an internal RomyLabs owner receipt generated from a signed Stripe success event.</p></div>`
-  const {data,error}=await db.functions.invoke('send-email',{body:{
-    to:ownerReceiptAddress,subject,html,from_name:'RomyLabs Billing',from_email:ownerReceiptAddress
-  }})
-  if(error||data?.error) throw Error('Owner payment receipt email failed: '+String(error?.message||data?.error||'unknown error'))
-}
 serve(async req=>{
   if(req.method!=='POST')return response({error:'Method not allowed'},405)
   if(!root||!service)return response({error:'Webhook unavailable'},503)
@@ -186,53 +152,19 @@ serve(async req=>{
       // The RomyLabs billing cycle must never generate a second invoice or charge.
       const firstInvoiceId=typeof sub.latest_invoice==='string'?sub.latest_invoice:String(sub.latest_invoice?.id||'')
       if(!/^in_[A-Za-z0-9]+$/.test(firstInvoiceId))throw Error('Stripe first invoice identity missing')
-      const firstInvoice=await stripeRequest('invoices/'+firstInvoiceId)
-      if(firstInvoice?.status!=='paid'||firstInvoice?.paid!==true||
-         firstInvoice.currency!=='usd'||Number(firstInvoice.amount_paid)<1||
-         firstInvoice.parent?.subscription_details?.subscription!==subscriptionId)
-        throw Error('Stripe first invoice not confirmed paid for the expected subscription')
-      const officeRef=String(sub.metadata?.office_ref||'')
-      if(!/^[A-Za-z0-9_-]{2,80}$/.test(officeRef)||sub.metadata?.romylabs_term!=='restore_relay_six_payments_v1')
-        throw Error('Stripe office subscription metadata missing')
-      const {data:ledger,error:ledgerError}=await db.rpc('romylabs_record_stripe_subscription_invoice',{
-        p_office_ref:officeRef,p_invoice_id:firstInvoiceId,
-        p_amount_cents:Number(firstInvoice.amount_paid),
-        p_paid_at:new Date(Number(firstInvoice.status_transitions?.paid_at||firstInvoice.created)*1000).toISOString(),
-        p_customer_email:String(checkout.customer_details?.email||'')
-      })
-      if(ledgerError||ledger?.ok!==true)throw Error('RomyLabs Stripe subscription ledger did not confirm first installment')
+      const first=await recordInvoice(db,stripeReader(String(key)),firstInvoiceId)
+      if(first.result!=='recorded')
+        throw Error('RomyLabs Stripe subscription ledger did not confirm first installment')
     }
-    // Subsequent automatic Stripe subscription renewals must update the same
-    // SaaS ledger. Validate subscription identity, registered office, and price
-    // before recording anything; unrelated payments are explicitly ignored.
+    // Automatic renewals: the shared rules verify status, amounts, currency,
+    // customer, subscription and payment reference before recording anything.
     if(event.type==='invoice.paid'){
       const invoice=event.data?.object||{}
       if(invoice.object!=='invoice')throw Error('Unexpected Stripe invoice object')
-      const subscriptionId=String(invoice.parent?.subscription_details?.subscription||invoice.subscription||'')
-      if(/^sub_[A-Za-z0-9]+$/.test(subscriptionId)){
-        const res=await fetch('https://api.stripe.com/v1/subscriptions/'+subscriptionId,{
-          headers:{Authorization:'Bearer '+String(key),'Stripe-Version':'2026-09-30.endive'}
-        })
-        const sub=await res.json().catch(()=>({}))
-        if(!res.ok)throw Error('Could not verify Stripe subscription for invoice reconciliation')
-        if(sub.metadata?.romylabs_term==='restore_relay_six_payments_v1'){
-          const officeRef=String(sub.metadata?.office_ref||'')
-          const item=sub.items?.data?.[0]
-          if(verifiedMode!=='live'||sub.livemode!==true||
-             sub.items?.data?.length!==1||item?.price?.id!=='price_1Ud2Q6Fomt0HrzTfApwGodx0'||
-             Number(item?.quantity)!==1||!/^[-A-Za-z0-9_]{2,80}$/.test(officeRef)||
-             invoice.status!=='paid'||invoice.paid!==true||invoice.currency!=='usd'||
-             Number(invoice.amount_paid)<1||!/^in_[A-Za-z0-9]+$/.test(String(invoice.id||'')))
-             throw Error('Tagged Stripe subscription invoice failed verification')
-          const {data:ledger,error:ledgerError}=await db.rpc('romylabs_record_stripe_subscription_invoice',{
-            p_office_ref:officeRef,p_invoice_id:String(invoice.id),
-            p_amount_cents:Number(invoice.amount_paid),
-            p_paid_at:new Date(Number(invoice.status_transitions?.paid_at||invoice.created)*1000).toISOString(),
-            p_customer_email:String(invoice.customer_email||'')
-          })
-          if(ledgerError||ledger?.ok!==true)throw Error('Could not reconcile Stripe paid invoice in RomyLabs billing')
-        }
-      }
+      if(verifiedMode==='live')await recordInvoice(db,stripeReader(String(key)),String(invoice.id||''))
+    }
+    if(event.type==='payment_intent.succeeded'&&verifiedMode==='live'){
+      await receiptForPaymentIntent(db,stripeReader(String(key)),event.data?.object||{})
     }
     if(['checkout.session.completed','checkout.session.async_payment_succeeded',
         'checkout.session.async_payment_failed'].includes(event.type)){
@@ -276,9 +208,11 @@ serve(async req=>{
       const obj=event.data?.object||{}
       const paymentIntent=String(obj.payment_intent||'')
       if(paymentIntent.startsWith('pi_')){
+        // Subscription payments are stored by Stripe invoice id, one-time ones by payment id.
+        const stripeInvoice=await invoiceForPaymentIntent(stripeReader(String(key)),paymentIntent)
         const {data:payment}=await db.from('romylabs_subscription_payments')
           .select('account_id,invoice_id').eq('provider','stripe')
-          .eq('provider_payment_id',paymentIntent).maybeSingle()
+          .eq('provider_payment_id',stripeInvoice||paymentIntent).maybeSingle()
         if(payment){
           const {data:prior}=await db.from('romylabs_collection_events')
             .select('id').eq('account_id',payment.account_id)
@@ -295,10 +229,12 @@ serve(async req=>{
         }
       }
     }
-    if(event.type==='invoice.paid'||event.type==='payment_intent.succeeded') await sendOwnerPaymentReceipt(db,event)
     const {error:completeError}=await db.from('romylabs_stripe_webhook_events')
       .update({processed_at:now,last_error:null}).eq('event_id',event.id)
     if(completeError)throw Error('Could not finalize signed event')
+    // Receipts are queued once per payment; a slow or failed email is retried
+    // by the hourly sync and never makes Stripe redeliver a recorded payment.
+    await flushNotices(db).catch(()=>{})
     return response({received:true})
   }catch(error){
     await db.from('romylabs_stripe_webhook_events').update({

@@ -304,3 +304,7 @@ verify_jwt = false
 verify_jwt = false
 [functions.romylabs-call-process]
 verify_jwt = false
+
+[functions.romylabs-stripe-sync]
+# Authenticates the vault cron token or a platform-admin session itself.
+verify_jwt = false

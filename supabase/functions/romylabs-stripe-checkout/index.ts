@@ -189,9 +189,13 @@ serve(async req=>{
         return json({ok:true,link_url:matched.url,link_id:matched.id,
           price_id:priceId,monthly_amount_cents:39900,number_of_payments:6,existing:true})
       }
+      // Tax is off unless an administrator approved it for this office or product.
+      const {data:taxOn,error:taxError}=await db.rpc('romylabs_billing_auto_tax',{p_product_key:'restore_relay',p_office_ref:officeRef})
+      if(taxError)return json({error:'Tax policy unavailable; no link was created'},503)
+      const autoTax=taxOn===true
       const params=new URLSearchParams({
         'line_items[0][price]':priceId,'line_items[0][quantity]':'1',
-        'automatic_tax[enabled]':'true',
+        'automatic_tax[enabled]':autoTax?'true':'false',
         'billing_address_collection':'required',
         'payment_method_types[0]':'us_bank_account',
         'name_collection[business][enabled]':'true',
@@ -242,8 +246,11 @@ serve(async req=>{
     if(!Number.isSafeInteger(remaining)||remaining<=0)return json({error:'Invoice has no outstanding balance'},409)
     if(String(account.currency||'usd').toLowerCase()!=='usd')
       return json({error:'Only USD RomyLabs invoices are configured for Stripe checkout'},400)
+    const {data:invoiceTax,error:invoiceTaxError}=await db.rpc('romylabs_billing_auto_tax',{p_product_key:'romylabs',p_office_ref:String(invoice.account_id)})
+    if(invoiceTaxError)return json({error:'Tax policy unavailable; no checkout was created'},503)
     const params=new URLSearchParams({
       mode:'payment',
+      'automatic_tax[enabled]':invoiceTax===true?'true':'false',
       customer_email:String(account.billing_email),
       client_reference_id:invoice.id,
       success_url:'https://romylabs.com/?payment=received',

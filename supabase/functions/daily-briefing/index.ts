@@ -19,7 +19,7 @@ function easternClock(now = new Date()) {
   return { day: `${values.year}-${values.month}-${values.day}`, hour: Number(values.hour) }
 }
 
-const safe = (value: unknown) => String(value ?? '').replace(/[\\r\\n]+/g,' ').trim()
+const safe = (value: unknown) => String(value ?? '').replace(/[\r\n]+/g,' ').trim()
 
 // Shared, provider-confirmed mail path already used by RomyLabs booking alerts.
 // JMAP submission must return a real submission id; no Gmail or optimistic fallback.
@@ -154,22 +154,25 @@ serve(async req => {
   try {
     const until = new Date(Date.now() + 7 * 86400000)
     const endDate = easternClock(until).day
-    const [tenantsRes, calendarRes] = await Promise.all([
+    const [tenantsRes, calendarRes, billingRes] = await Promise.all([
       service.rpc('admin_tenant_overview'),
       service.from('calevents').select('title,date,time,eventType')
         .eq('tenant_id', tenantId).gte('date', clock.day).lte('date', endDate)
         .order('date', { ascending: true }).limit(8),
+      // Revenue comes from the billing ledger: offices with their own project are not in tenants.
+      service.from('romylabs_billing_accounts').select('monthly_amount_cents').in('status', ['active', 'past_due']),
     ])
     if (tenantsRes.error || !Array.isArray(tenantsRes.data)) {
       return await fail('Platform stats unavailable: ' + (tenantsRes.error?.message || 'invalid response'))
     }
+    if (billingRes.error || !Array.isArray(billingRes.data)) return await fail('Billing stats unavailable: ' + (billingRes.error?.message || 'invalid response'))
     if (calendarRes.error) return await fail('Calendar stats unavailable: ' + calendarRes.error.message)
 
     const tenants = tenantsRes.data.filter((tenant: any) =>
       !/cloudcpa/i.test(String(tenant.firm_name || '')) &&
       String(tenant.tenant_code || '').toUpperCase() !== 'TRC-003')
     const activeOffices = tenants.filter((t: any) => t.status === 'active').length
-    const mrr = tenants.reduce((sum: number, t: any) => sum + Number(t.effective_monthly || 0), 0)
+    const mrr = billingRes.data.reduce((sum: number, a: any) => sum + Number(a.monthly_amount_cents || 0), 0) / 100
     const clients = tenants.reduce((sum: number, t: any) => sum + Number(t.client_count || 0), 0)
     const leads = tenants.reduce((sum: number, t: any) => sum + Number(t.lead_count || 0), 0)
     const readableDate = new Date().toLocaleDateString('en-US', {

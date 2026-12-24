@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import RomyLabsStripeSettings from './RomyLabsStripeSettings'
 import RomyLabsProcessorDashboard from './RomyLabsProcessorDashboard'
 import RomyLabsLedgerExplorer from './RomyLabsLedgerExplorer'
+import RomyLabsFeeMonitor from './RomyLabsFeeMonitor'
 import RomyLabsInvoiceSetup from './RomyLabsInvoiceSetup'
 import RomyLabsMonthlyReminderEditor from './RomyLabsMonthlyReminderEditor'
 
@@ -28,7 +29,7 @@ const PRODUCT_OPTIONS = [
 const todayLocal = () => {
   const d = new Date(); const off = d.getTimezoneOffset(); return new Date(d.getTime()-off*60000).toISOString().slice(0,10)
 }
-const blankPayment = {product_key:'taxres_crm',external_tenant_id:'',account_name:'',billing_email:'',seat_count:'',per_seat_rate:'',amount:'',paid_date:todayLocal(),provider:'zelle',reference:'',notes:''}
+const blankPayment = {product_key:'taxres_crm',external_tenant_id:'',account_name:'',billing_email:'',seat_count:'',per_seat_rate:'',amount:'',paid_date:todayLocal(),provider:'zelle',reference:'',notes:'',agreed_cents:null}
 
 export default function RomyLabsBilling() {
   const [data,setData] = useState(null)
@@ -148,6 +149,7 @@ export default function RomyLabsBilling() {
   const recalc = (next) => {
     const seats = Number(next.seat_count||0)
     const rate = Number(next.per_seat_rate||0)
+    if(next.agreed_cents) return {...next,amount:(Number(next.agreed_cents)/100).toFixed(2)}
     return {...next,amount:seats>0&&rate>0?(seats*rate).toFixed(2):next.amount}
   }
   const chooseTenant = id => {
@@ -158,20 +160,21 @@ export default function RomyLabsBilling() {
       // directory record, especially for separately hosted Nashville.
       setPayment(p=>recalc({...p,external_tenant_id:String(account.external_tenant_id),
         account_name:account.account_name,billing_email:account.billing_email||'',
-        seat_count:account.seat_count||'',per_seat_rate:Number(account.per_seat_amount_cents||0)/100}))
+        seat_count:account.seat_count||'',per_seat_rate:Number(account.per_seat_amount_cents||0)/100,
+        agreed_cents:account.agreed_monthly_amount_cents||null}))
       return
     }
     const registered=option?.registeredOffice
     if(registered){
       setPayment(p=>recalc({...p,external_tenant_id:String(registered.external_office_id),
         account_name:registered.firm_name||'',billing_email:registered.primary_contact_email||'',
-        seat_count:'',per_seat_rate:''}))
+        seat_count:'',per_seat_rate:'',agreed_cents:null}))
       return
     }
     const t=option?.tenant
     setPayment(p=>t?recalc({...p,external_tenant_id:String(t.id),
       account_name:t.firm_name||'',billing_email:t.primary_contact_email||'',
-      seat_count:t.billing_seats||t.employee_count||'',per_seat_rate:t.per_seat_rate||''})
+      seat_count:t.billing_seats||t.employee_count||'',per_seat_rate:t.per_seat_rate||'',agreed_cents:null})
       :({...blankPayment,product_key:p.product_key,paid_date:p.paid_date,provider:p.provider}))
   }
   const chooseProduct = key => setPayment(p=>({...blankPayment,product_key:key,paid_date:p.paid_date,provider:p.provider}))
@@ -182,7 +185,7 @@ export default function RomyLabsBilling() {
     savingRef.current = false
     setPaymentKey(`manual-ui-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`)
     if(account){
-      setPayment(recalc({...blankPayment,product_key:account.product_key,external_tenant_id:account.external_tenant_id,account_name:account.account_name,billing_email:account.billing_email||'',seat_count:account.seat_count||'',per_seat_rate:Number(account.per_seat_amount_cents||0)/100}))
+      setPayment(recalc({...blankPayment,product_key:account.product_key,external_tenant_id:account.external_tenant_id,account_name:account.account_name,billing_email:account.billing_email||'',seat_count:account.seat_count||'',per_seat_rate:Number(account.per_seat_amount_cents||0)/100,agreed_cents:account.agreed_monthly_amount_cents||null}))
     } else setPayment({...blankPayment,paid_date:todayLocal()})
     setPaymentOpen(true)
   }
@@ -248,6 +251,7 @@ export default function RomyLabsBilling() {
     {workspace==='stripe'&&<section aria-label="Stripe merchant activity" style={{...card,padding:'18px 18px 2px',marginBottom:18}}>
       <h2 style={{fontSize:17,fontWeight:900,color:'#fff',margin:'0 0 5px'}}>Stripe Merchant Activity</h2>
       <p style={{fontSize:12,color:'#94a3b8',margin:'0 0 16px',lineHeight:1.6}}>Live Stripe merchant reporting only. These transactions are separate from your RomyLabs office billing ledger.</p>
+      <RomyLabsFeeMonitor accounts={accounts} payments={payments}/>
       <RomyLabsProcessorDashboard onRefresh={load}/>
     </section>}
     {workspace==='reminders'&&<section aria-label="Monthly reminder management" style={{...card,padding:18,marginBottom:18}}>
@@ -329,7 +333,7 @@ export default function RomyLabsBilling() {
         <Field title="Reference / Confirmation"><input value={payment.reference} onChange={e=>setPayment(p=>({...p,reference:e.target.value}))} placeholder="Optional" style={input}/></Field>
       </div>
       <Field title="Notes"><textarea rows="3" value={payment.notes} onChange={e=>setPayment(p=>({...p,notes:e.target.value}))} style={{...input,resize:'vertical'}}/></Field>
-      <div style={{marginTop:12,padding:12,borderRadius:9,background:'rgba(16,185,129,.07)',border:'1px solid rgba(16,185,129,.16)',fontSize:12,color:'#94a3b8'}}>Expected monthly billing: <strong style={{color:'#86efac'}}>{money(Math.round(Number(payment.seat_count||0)*Number(payment.per_seat_rate||0)*100))}</strong>. Saving records the payment, creates/updates the monthly invoice, updates purchased seats, and updates MRR.</div>
+      <div style={{marginTop:12,padding:12,borderRadius:9,background:'rgba(16,185,129,.07)',border:'1px solid rgba(16,185,129,.16)',fontSize:12,color:'#94a3b8'}}>Expected monthly billing: <strong style={{color:'#86efac'}}>{money(payment.agreed_cents||Math.round(Number(payment.seat_count||0)*Number(payment.per_seat_rate||0)*100))}</strong>{payment.agreed_cents?' (agreed monthly price; seat changes do not alter it)':''}. Saving records the payment, creates/updates the monthly invoice, updates purchased seats, and updates MRR.</div>
       {(()=>{ const d=payment.paid_date ? new Date(payment.paid_date+'T12:00:00') : null; const inv=d ? invoices.find(i=>i.account_id===accounts.find(a=>String(a.external_tenant_id)===String(payment.external_tenant_id)&&a.product_key===payment.product_key)?.id && i.period_start===new Date(d.getFullYear(),d.getMonth(),1-d.getTimezoneOffset()/1440).toISOString().slice(0,10)) : null; return inv?.status==='paid' ? <div style={{marginTop:10,padding:11,borderRadius:9,background:'rgba(245,158,11,.1)',border:'1px solid rgba(245,158,11,.28)',color:'#fde68a',fontSize:12,fontWeight:700}}>This billing period is already paid ({money(inv.amount_paid_cents)}). Choose a different payment date; another payment for the same paid period will be rejected.</div> : null })()}
       <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:18}}><button type="button" onClick={()=>setPaymentOpen(false)} style={{padding:'8px 14px',borderRadius:8,border:'1px solid rgba(255,255,255,.1)',background:'transparent',color:'#94a3b8',cursor:'pointer',fontWeight:700}}>Cancel</button><button type="submit" disabled={saving} style={{padding:'9px 16px',borderRadius:8,border:'none',background:saving?'#475569':'linear-gradient(135deg,#10b981,#059669)',color:'#fff',cursor:saving?'wait':'pointer',fontWeight:800}}>{saving?'Recording…':'Record Payment'}</button></div>
     </form></div>}

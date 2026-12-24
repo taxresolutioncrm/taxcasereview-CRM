@@ -304,6 +304,7 @@ const EMAIL_PARITY_CHANGES = [
 ]
 
 const ADMIN_DEMO_TASK_CHANGES = [
+  'RomyLabs Admin Portal billing: agreed monthly prices are kept, the 7 AM briefing delivery error is corrected and it counts all billed revenue, and automatically billed offices are not sent early unpaid reminders',
   'Restore Relay e-sign send-email now resolves the active registered info@restorerelay.com Stalwart credential instead of hardcoded romy@restorerelay.com, fixing HTTP 409 after successful Stripe checkout',
   'Pending, unsent e-sign envelopes display Send Now, reusing the existing contract and verified Stripe link rather than creating duplicate envelopes; delivery errors include the server response',
   'Office E-Signatures send first-view notifications and signed-PDF owner copies to romy@romylabs.com for all RomyLabs product offices, retaining brand-specific sender identities and separate signed copies for customers',
@@ -416,9 +417,9 @@ const FORMACORP_VAULT_FIX_CHANGES = [
 ]
 
 const DEFAULT_RELEASE = {
-  version: '3.2.214',
+  version: '3.2.215',
   releasedAt: 'Pending production deployment',
-  title: 'TaxRes 3.2.212 — Shared Tax CRM',
+  title: 'TaxRes 3.2.215 — Shared Tax CRM',
   changes: [
       'RomyLabs Admin Portal communications: unread missed calls are acknowledged per administrator on the server, so the badge clears across refresh, sign-out and devices while call history is preserved',
       'RomyLabs call recordings: longer complete recordings replace short partial ones, outbound recordings register a verified callback, files are stored privately and failures are reported instead of silently shown as successful',

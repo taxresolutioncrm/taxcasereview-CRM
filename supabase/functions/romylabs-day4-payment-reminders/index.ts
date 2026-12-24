@@ -271,6 +271,13 @@ async function sendViaStalwart(db:any,productKey:string,recipient:string,subject
   return String(submission.created.sendIt.id)
 }
 
+// True while this month's automatic charge (or the paid period covering today) is still ahead.
+function chargeStillAhead(s:{current_period_end:string|null;cancel_at:string|null},now:Date){
+  if(!s.current_period_end)return false
+  const end=new Date(s.current_period_end).getTime()
+  if(end<=now.getTime())return false
+  return !s.cancel_at||new Date(s.cancel_at).getTime()>now.getTime()
+}
 Deno.serve(async(req:Request)=>{
   if(req.method!=='POST')return json({error:'Method not allowed'},405)
   const db=createClient(Deno.env.get('SUPABASE_URL')||'',Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'',{
@@ -298,6 +305,14 @@ Deno.serve(async(req:Request)=>{
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
       outcomes.push({account_id:account.id,result:'missing_valid_billing_email'})
       continue
+    }
+    // Stripe collects these automatically later in the month: not late, so no demand.
+    // A failed charge leaves the subscription past_due and is not skipped.
+    const {data:autopay,error:autopayError}=await db.from('romylabs_stripe_subscriptions')
+      .select('status,current_period_end,cancel_at').eq('account_id',account.id).eq('status','active')
+    if(autopayError){outcomes.push({account_id:account.id,result:'autopay_check_failed'});continue}
+    if((autopay||[]).some(s=>chargeStillAhead(s,now))){
+      outcomes.push({account_id:account.id,result:'autopay_scheduled'});continue
     }
     // Only the current SaaS month, not end-customer payments from CRM databases.
     // Recheck immediately before send, so manual/processor payments stop an alert.

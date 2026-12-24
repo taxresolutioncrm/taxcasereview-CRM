@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
 
   let body: any
   try { body = await req.json() } catch { return json({ error: 'Invalid JSON' }, 400) }
-  const { provider, provider_payment_id, provider_invoice_id, invoice_id, amount_cents, status = 'succeeded', failure_reason } = body || {}
+  const { provider, provider_payment_id, provider_invoice_id, invoice_id, amount_cents, status = 'succeeded', failure_reason, paid_at } = body || {}
   if (!provider || !provider_payment_id || (!invoice_id && !provider_invoice_id) || !Number.isInteger(amount_cents) || amount_cents <= 0) {
     return json({ error: 'provider, provider_payment_id, invoice reference, and positive integer amount_cents are required' }, 400)
   }
@@ -37,7 +37,9 @@ Deno.serve(async (req) => {
   const { data: existing } = await db.from('romylabs_subscription_payments').select('*').eq('provider', provider).eq('provider_payment_id', provider_payment_id).maybeSingle()
   if (existing) return json({ ok: true, duplicate: true, payment_id: existing.id, invoice_id: invoice.id })
 
-  const paidAt = status === 'succeeded' ? new Date().toISOString() : null
+  // Reconciliation passes the processor's original payment date; it can never be in the future.
+  const supplied = paid_at ? new Date(paid_at).getTime() : NaN
+  const paidAt = status === 'succeeded' ? new Date(Number.isFinite(supplied) && supplied <= Date.now() ? supplied : Date.now()).toISOString() : null
   const { data: payment, error: paymentError } = await db.from('romylabs_subscription_payments').insert({
     invoice_id: invoice.id, account_id: invoice.account_id, amount_cents, status, provider, provider_payment_id,
     failure_reason: failure_reason || null, paid_at: paidAt
