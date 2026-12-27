@@ -9,7 +9,7 @@ import EsignManagerAuditBridge from '../components/EsignManagerAuditBridge'
 // The original tax-specific signing workflow stays
 // untouched; the universal PDF contract flow is exposed as a second option.
 export default function TaxOfficeEsign(){
-  const [mode,setMode]=useState('tax')
+  const [mode,setMode]=useState('pdf')
   const [identity,setIdentity]=useState({
     tenantId:FIRM.tenantId||'',
     firmName:FIRM.name||'Tax Office',
