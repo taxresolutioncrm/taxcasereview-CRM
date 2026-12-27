@@ -142,7 +142,8 @@
     "check-shared-wishlist-round5": "node scripts/check-shared-wishlist-round5.mjs",
     "check-client-router-compatibility": "node scripts/check-client-router-compatibility.mjs",
     "check-public-booking-assets": "node scripts/check-public-booking-assets.mjs",
-    "check-public-booking-brand": "node scripts/check-public-booking-brand.mjs"
+    "check-public-booking-brand": "node scripts/check-public-booking-brand.mjs",
+    "check-esign-old-link-invalidation": "node scripts/check-esign-old-link-invalidation.mjs"
   },
   "dependencies": {
     "@signalwire/js": "^1.5.0",
