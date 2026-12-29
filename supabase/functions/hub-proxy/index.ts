@@ -268,6 +268,9 @@ Deno.serve(async (req) => {
       const productError = productRes.ok && productData?.ok !== false
         ? null
         : (productData?.error || `Metrics request failed (${productRes.status})`)
+      if (productKey === 'settlelift') {
+        console.log('SettleLift metrics response', productRes.status, productError || 'ok')
+      }
       return { status: productRes.status, data: productData, error: productError }
     } catch (err) {
       console.error(`hub-proxy: failed to fetch ${productKey}:`, err)
