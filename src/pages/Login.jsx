@@ -185,7 +185,7 @@ const CSS = `
 `
 
 export default function Login() {
-  const { login, showToast } = useApp()
+  const { login, showToast, checking } = useApp()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -397,6 +397,13 @@ export default function Login() {
 
   async function submit(e) {
     e.preventDefault()
+    // AppContext performs the initial Supabase session check on page load.
+    // Do not race that request with the first password sign-in; doing so can
+    // make the first click fail while the identical second click succeeds.
+    if (checking) {
+      setLoginStatus(lang === 'es' ? 'Preparando el acceso seguro…' : 'Preparing secure sign-in…')
+      return
+    }
     if (!email || !password) return setError(t.required)
     if (centurionBackendMismatch()) {
       setError('Centurion login must use the TaxRes/TCR/Centurion shared SaaS project. Please contact the CRM administrator.')
@@ -533,7 +540,7 @@ export default function Login() {
               {resetSent && <div style={{fontSize:12,color:'#047857',background:'#ecfdf5',border:'1px solid #a7f3d0',borderRadius:8,padding:'9px 12px',marginBottom:12}}>
                 {lang==='es'?'Enlace de restablecimiento enviado. Revise su correo.':'Password reset link sent. Check your email.'}
               </div>}
-              <button type="submit" disabled={loading} className="tcr-login-btn2">{loading ? t.signingIn : t.signIn}</button>
+              <button type="submit" disabled={loading || checking} className="tcr-login-btn2">{checking ? (lang === 'es' ? 'Preparando…' : 'Preparing…') : loading ? t.signingIn : t.signIn}</button>
             </form>}
 
             <div className="tcr-login-footer2">{isAdminHost ? t.platform : t.powered}</div>
