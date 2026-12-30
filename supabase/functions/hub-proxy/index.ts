@@ -180,13 +180,11 @@ Deno.serve(async (req) => {
   }
 
   // ── Step 4: Proxy product metrics with one authenticated caller check ─────
-  const hubSecret = Deno.env.get('HUB_METRICS_SECRET')
-  if (!hubSecret) {
-    console.error('hub-proxy: HUB_METRICS_SECRET not configured')
-    return new Response(JSON.stringify({ error: 'Proxy not configured' }), {
-      status: 503, headers: { ...cors, 'Content-Type': 'application/json' }
-    })
-  }
+  const hubSecret = Deno.env.get('HUB_METRICS_SECRET') || ''
+  // HUB_METRICS_SECRET is an optional legacy fallback. Authenticated portal
+  // requests carry the central platform-admin JWT, and product endpoints
+  // validate that JWT or their configured product secret. Do not fail the
+  // entire metrics proxy merely because the legacy hub secret is absent.
 
   async function resolveProductEndpoint(productKey: string) {
     const fixed = PRODUCT_ENDPOINTS[productKey]
