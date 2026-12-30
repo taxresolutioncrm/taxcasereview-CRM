@@ -3839,7 +3839,7 @@ const PRODUCT_REGISTRY = [
     publicOnRomyLabs: true,
     commerciallyAvailable: true,
     desc:      'Field service CRM built for landscaping, lawn care, and pest control businesses.',
-    metricsUrl: 'https://ydhmlphyvjgryefuwzyq.supabase.co/functions/v1/platform-metrics',
+    metricsUrl: 'https://azclhgzfmppcgldmxmuu.supabase.co/functions/v1/platform-metrics',
     nextMilestone: 'Live platform metrics connected and verified',
   },
 
