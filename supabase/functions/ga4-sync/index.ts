@@ -50,6 +50,16 @@ serve(async (req) => {
       Promise.all(ranges.map(r => fetchGA4Report(token, propertyId, r))),
       fetchGA4Totals(token, propertyId),
     ])
+
+    // GA4 Realtime is available seconds after collection, while standard
+    // reporting rows can remain empty during initial processing. Use Realtime
+    // only as collection evidence; never write it into daily reporting tables.
+    let realtimeReport:any = null
+    try {
+      realtimeReport = await fetchGA4Realtime(token, propertyId)
+    } catch (realtimeError) {
+      console.warn('GA4 realtime check unavailable:', realtimeError)
+    }
     if (results.some(result => Number(result?.rowCount || 0) > (result?.rows?.length || 0))) throw new Error('GA4 channel response truncated; refusing partial sync')
     const trafficByKey = new Map<string, any>()
     for (const result of results) {
@@ -131,26 +141,47 @@ serve(async (req) => {
       if (error) throw error
     }
 
+    const realtimeRows = realtimeReport?.rows || []
+    const realtimeActiveUsers = realtimeRows.reduce((sum:number, row:any) => sum + Number(row?.metricValues?.[0]?.value || 0), 0)
+    const realtimeEventCount = realtimeRows.reduce((sum:number, row:any) => sum + Number(row?.metricValues?.[1]?.value || 0), 0)
+    const realtimeConfirmed = realtimeRows.length > 0 && (realtimeActiveUsers > 0 || realtimeEventCount > 0)
     const rowCount = rows.length + pageRows.length
+    const standardDataAvailable = rowCount > 0
+    const syncStatus = standardDataAvailable ? 'success' : realtimeConfirmed ? 'processing' : 'no_data'
     const nowIso = new Date().toISOString()
     await supabase.from('marketing_sync_log').insert({
       product_id:productId,
       source:'ga4',
-      status: rowCount > 0 ? 'success' : 'no_data',
+      status: syncStatus,
       rows_upserted:rowCount,
-      error_msg: rowCount > 0 ? null : `GA4 property ${propertyId} returned no traffic or page rows for the requested reporting windows`,
+      error_msg: standardDataAvailable || realtimeConfirmed
+        ? null
+        : `GA4 property ${propertyId} returned no traffic or page rows for the requested reporting windows`,
       synced_at:nowIso
     })
     await supabase.from('product_traffic_channels').update({
-      status: rowCount > 0 ? 'live' : 'connected',
+      status: standardDataAvailable ? 'live' : 'connected',
       last_verified_at:nowIso,
       updated_at:nowIso,
-      notes: rowCount > 0
+      notes: standardDataAvailable
         ? `GA4 property ${propertyId} verified live; ${rowCount} reporting rows returned.`
-        : `GA4 property ${propertyId} is reachable, but Google returned no reporting rows. Connection is valid; traffic collection/property mapping still needs verification.`
+        : realtimeConfirmed
+          ? `GA4 property ${propertyId} is receiving traffic in Realtime. Standard daily reporting is still processing; no daily rows were fabricated.`
+          : `GA4 property ${propertyId} is reachable, but Google returned no reporting rows. Connection is valid; traffic collection/property mapping still needs verification.`
     }).eq('product_id', productId).eq('channel_key','ga4')
 
-    return Response.json({ ok:true, product_id:productId, property_id:propertyId, rows:rows.length, pages:pageRows.length, no_data:rowCount===0 }, { headers: corsHeaders })
+    return Response.json({
+      ok:true,
+      product_id:productId,
+      property_id:propertyId,
+      rows:rows.length,
+      pages:pageRows.length,
+      no_data:rowCount===0,
+      realtime_confirmed:realtimeConfirmed,
+      realtime_active_users:realtimeActiveUsers,
+      realtime_event_count:realtimeEventCount,
+      processing:!standardDataAvailable && realtimeConfirmed
+    }, { headers: corsHeaders })
   } catch (err) {
     console.error('GA4 sync error:', err)
     const errorText = err instanceof Error ? err.message : JSON.stringify(err)
@@ -188,6 +219,21 @@ async function ga4Request(token:string, propertyId:string, body:any) {
   const res = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`, { method:'POST', headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json' }, body:JSON.stringify(body) })
   const data = await res.json()
   if (!res.ok) throw new Error(`GA4 ${propertyId} request failed: ${JSON.stringify(data)}`)
+  return data
+}
+
+async function fetchGA4Realtime(token:string, propertyId:string) {
+  const res = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runRealtimeReport`, {
+    method:'POST',
+    headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json' },
+    body:JSON.stringify({
+      dimensions:[{name:'eventName'}],
+      metrics:[{name:'activeUsers'},{name:'eventCount'}],
+      limit:100
+    })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(`GA4 realtime ${propertyId} request failed: ${JSON.stringify(data)}`)
   return data
 }
 
