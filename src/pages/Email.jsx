@@ -114,7 +114,7 @@ export default function Email() {
   const CLOUDCPA_TENANT_ID = 'ecd3d3ce-016a-4bb4-800e-f090f51e4cae'
   const isNashville = myTenantId === NASHVILLE_TENANT_ID
   const isCloudCpaPlatformRelay = myTenantId === CLOUDCPA_TENANT_ID && !gmailConnected
-  const isRomyLabsMailboxAdmin = ['info@romylabs.com','romy@romylabs.com'].includes(userEmailLower)
+  const isRomyLabsMailboxAdmin = ['info@romylabs.com','romy@romylabs.com','romy@taxrescrm.net','romy@taxcasereview.org'].includes(userEmailLower)
   const centralMailboxOwner = isRomyLabsMailboxAdmin ? 'info@romylabs.com' : (user?.email || '')
   const DEMO_TENANT_ID = 'a0000000-0000-0000-0000-000000000001'
   // Display-only tick — re-renders the "Synced Xs ago" text once a
