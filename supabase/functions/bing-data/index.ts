@@ -18,6 +18,7 @@ const PRODUCT_SITES: Record<string,string> = {
   oculivo: 'https://oculivo.com/',
   restore_relay: 'https://restorerelay.com/',
   settlelift: 'https://settlelift.com/',
+  barbers_salons: 'https://chairstyle.net/',
   romylabs: 'https://romylabs.com/',
 }
 
