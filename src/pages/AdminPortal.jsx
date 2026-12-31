@@ -6400,6 +6400,12 @@ function CommandCenter() {
       if (requestId !== ga4RequestRef.current) return
       const syncProblem = syncInvokeError?.message || (syncResult?.ok === false ? syncResult?.error : '')
       const accessBlocked = syncResult?.access_blocked === true
+      // A successful provider call with no rows still proves the GA4 API
+      // connection is valid. Keep the product connected while the provider's
+      // standard reporting tables catch up with Realtime ingestion.
+      if (!syncInvokeError && syncResult?.ok !== false && !accessBlocked) {
+        setGa4LiveProducts(prev => prev.includes(productId) ? prev : [...prev, productId])
+      }
 
       const utcToday = new Date().toISOString().slice(0,10)
       const [{ data: traffic, error: trafficError }, { data: pages, error: pagesError }, { data: syncLog, error: logError }] = await Promise.all([
