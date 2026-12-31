@@ -13,7 +13,7 @@ const keys=ordered.map(x=>x.key)
 assert.deepEqual(keys.slice(keys.indexOf('pool_crm'),keys.indexOf('pool_crm')+2),['pool_crm','settlelift'],
   'SettleLift must appear immediately after PoolVerge regardless of lifecycle')
 assert.deepEqual(keys.slice(keys.indexOf('health_insurance'),keys.indexOf('health_insurance')+2),
-  ['health_insurance','barbers_salons'],'ChairStyle must remain directly under Health Insurance')
+  ['barbers_salons','health_insurance'],'ChairStyle must remain immediately above Health Insurance')
 assert(keys.indexOf('settlelift')<keys.indexOf('home_care'),'SettleLift must stay above Research')
 assert.equal(new Set(keys).size,keys.length,'Product rows must not duplicate')
 assert.deepEqual(placeBuildingCRMsAfterHealth(ordered),ordered,'Placement must be idempotent')
