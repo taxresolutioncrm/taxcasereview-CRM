@@ -6431,8 +6431,12 @@ function CommandCenter() {
         || null
       const latestPageDate = (pages || []).reduce((latest, r) => (!latest || r.date > latest ? r.date : latest), '')
       const latestPages = (pages || []).filter(r => !latestPageDate || r.date === latestPageDate).slice(0, 10)
-      const todayTotal = totalRows.find(r => r.date === reportingDate)
-      const hasAuthoritativeTotals = totalRows.length > 0
+      // Never render cached rows when the fresh provider response explicitly
+      // says this product returned no standard GA4 rows. Cached data from a
+      // different/stale selection must not appear under Restore Relay.
+      const providerNoData = syncResult?.no_data === true
+      const todayTotal = providerNoData ? undefined : totalRows.find(r => r.date === reportingDate)
+      const hasAuthoritativeTotals = !providerNoData && totalRows.length > 0
       if (accessBlocked) {
         setGa4LiveProducts(prev => prev.filter(id => id !== productId))
         setGa4BlockedProducts(prev => prev.includes(productId) ? prev : [...prev, productId])
