@@ -6392,7 +6392,7 @@ function CommandCenter() {
     return () => { ++bingRequestRef.current }
   }, [tab, seoProduct])
 
-  async function loadGA4(productId = productId) {
+  async function loadGA4(productId = marketingProduct) {
     const requestId = ++ga4RequestRef.current
     setGa4Loading(true)
     try {
@@ -6514,9 +6514,9 @@ function CommandCenter() {
   useEffect(() => {
     setGa4Data(null)
     setGa4Loading(false)
-    if (tab==='marketing' && ga4EnabledProducts.includes(marketingProduct)) loadGA4()
+    if (tab==='marketing') loadGA4(marketingProduct)
     return () => { ++ga4RequestRef.current }
-  }, [tab, marketingProduct, ga4EnabledProducts])
+  }, [tab, marketingProduct])
 
   if (loadError && needsCommandData && tab !== 'overview') return (
     <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'80vh' }}>
