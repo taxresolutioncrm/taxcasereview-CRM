@@ -1,6 +1,6 @@
 // Final presentation-only ordering for the RomyLabs Admin Portal.
 // Keep SettleLift immediately below PoolVerge whenever both appear in the
-// current filter. Preserve the Health Insurance -> ChairStyle grouping.
+// current filter. Keep ChairStyle immediately above Health Insurance while its final name is pending.
 export function placeBuildingCRMsAfterHealth(items = []) {
   const list = [...items]
   const pool = list.findIndex(p => p.key === 'pool_crm' && !p.isTenant)
@@ -13,7 +13,7 @@ export function placeBuildingCRMsAfterHealth(items = []) {
   const chair = list.findIndex(p => p.key === 'barbers_salons' && p.lifecycleStage === 'building' && !p.isTenant)
   if (health >= 0 && chair >= 0) {
     const [item] = list.splice(chair, 1)
-    list.splice(list.findIndex(p => p.key === 'health_insurance' && !p.isTenant) + 1, 0, item)
+    list.splice(list.findIndex(p => p.key === 'health_insurance' && !p.isTenant), 0, item)
   }
   return list
 }
