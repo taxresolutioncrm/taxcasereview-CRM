@@ -6440,14 +6440,19 @@ function CommandCenter() {
         setGa4BlockedProducts(prev => prev.filter(id => id !== productId))
         setGa4LiveProducts(prev => prev.includes(productId) ? prev : [...prev, productId])
       }
-      // No reporting rows is not an access failure. Keep the verified
-      // connection badge and show the no-data state in the panel instead.
+      // A Realtime-confirmed property can have zero standard rows while
+      // Google processes the first daily report. That is processing, not failure.
       const lastSync = syncLog?.[0]
+      const processing = syncResult?.processing === true || lastSync?.status === 'processing'
       if (!todayTotal) {
         setGa4Data({
-          error: syncProblem || lastSync?.error_msg || 'No authoritative daily GA4 totals available; traffic and visitor totals cannot be verified.',
+          processing,
+          error: processing ? null : (syncProblem || lastSync?.error_msg || 'No authoritative daily GA4 totals available; traffic and visitor totals cannot be verified.'),
+          processingMessage: processing
+            ? 'GA4 is receiving Restore Relay traffic. Google is still processing the first standard reporting rows; daily metrics will appear automatically after processing completes.'
+            : null,
           lastSync: lastSync ? new Date(lastSync.synced_at).toLocaleTimeString() : 'never',
-          status: lastSync?.status || 'no_data',
+          status: processing ? 'processing' : (lastSync?.status || 'no_data'),
         })
         setGa4Loading(false)
         return
@@ -6932,6 +6937,12 @@ function CommandCenter() {
             <div style={{ textAlign:'center', padding:60, color:'#475569' }}>
               <div style={{ fontSize:28, marginBottom:12 }}>📊</div>
               <div>Pulling data from Google Analytics…</div>
+            </div>
+          ) : ga4Data?.processing ? (
+            <div style={{ ...CC.card(), padding:'24px', border:'1px solid rgba(245,158,11,.28)', background:'rgba(245,158,11,.04)' }}>
+              <div style={{fontSize:13,fontWeight:800,color:'#fbbf24',marginBottom:6}}>GA4 connected — standard reports processing</div>
+              <div style={{fontSize:11,color:'#cbd5e1',lineHeight:1.5}}>{ga4Data.processingMessage}</div>
+              <div style={{fontSize:10,color:'#64748b',marginTop:8}}>Realtime collection confirmed · Last check: {ga4Data.lastSync}</div>
             </div>
           ) : ga4Data?.error ? (
             <div style={{ ...CC.card(), padding:'24px', border:'1px solid rgba(239,68,68,.25)' }}>
