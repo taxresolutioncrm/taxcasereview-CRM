@@ -6443,13 +6443,20 @@ function CommandCenter() {
       // A Realtime-confirmed property can have zero standard rows while
       // Google processes the first daily report. That is processing, not failure.
       const lastSync = syncLog?.[0]
-      const processing = syncResult?.processing === true || lastSync?.status === 'processing'
+      const processing = syncResult?.processing === true
+        || lastSync?.status === 'processing'
+        // A reachable property with no rows is a normal first-report state.
+        // Keep genuine invocation/access failures red, but do not call this
+        // connected-but-empty provider response an outage.
+        || (!syncProblem && syncResult?.ok !== false && lastSync?.status === 'no_data')
       if (!todayTotal) {
         setGa4Data({
           processing,
           error: processing ? null : (syncProblem || lastSync?.error_msg || 'No authoritative daily GA4 totals available; traffic and visitor totals cannot be verified.'),
           processingMessage: processing
-            ? 'GA4 is receiving Restore Relay traffic. Google is still processing the first standard reporting rows; daily metrics will appear automatically after processing completes.'
+            ? (syncResult?.realtime_confirmed
+              ? 'GA4 is receiving Restore Relay traffic. Google is still processing the first standard reporting rows; daily metrics will appear automatically after processing completes.'
+              : 'The Restore Relay GA4 property is connected and reachable. Google has not returned the first standard reporting rows yet; daily metrics will appear automatically after processing completes.')
             : null,
           lastSync: lastSync ? new Date(lastSync.synced_at).toLocaleTimeString() : 'never',
           status: processing ? 'processing' : (lastSync?.status || 'no_data'),
