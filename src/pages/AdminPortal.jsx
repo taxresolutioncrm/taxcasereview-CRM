@@ -3643,7 +3643,7 @@ function StatusDot({ ok }) {
 
 
 
-function ProductReportingSelector({ value, onChange, channel, gscConnected, activeGscProduct, registryProducts, marketingConnectedProducts=[], marketingBlockedProducts=[], seoConnectedProducts=[], clarityConnectedProducts=[], clarityConfiguredProducts=[] }) {
+function ProductReportingSelector({ value, onChange, channel, gscConnected, activeGscProduct, registryProducts, marketingConnectedProducts=[], marketingConfiguredProducts=[], marketingBlockedProducts=[], seoConnectedProducts=[], clarityConnectedProducts=[], clarityConfiguredProducts=[] }) {
   // Derives entirely from romylabs_products registry — no hardcoded product list.
   // Integration status starts as 'pending' (setup needed) for all products.
   // Live GSC connection overrides the SEO badge when gscConnected===true for the active product.
@@ -3673,7 +3673,7 @@ function ProductReportingSelector({ value, onChange, channel, gscConnected, acti
         const status = p[channel]
         // Live GSC connection overrides static label for the active product on the SEO channel
         const isGscLive = channel === 'seo' && (seoConnectedProducts.includes(p.key) || (gscConnected && p.key === activeGscProduct))
-        const isMarketingLive = channel === 'marketing' && marketingConnectedProducts.includes(p.key)
+        const isMarketingLive = channel === 'marketing' && (marketingConnectedProducts.includes(p.key) || marketingConfiguredProducts.includes(p.key))
         const isMarketingBlocked = channel === 'marketing' && marketingBlockedProducts.includes(p.key)
         const isClarityLive = channel === 'seo' && clarityConnectedProducts.includes(p.key)
         const isClarityConfigured = channel === 'seo' && clarityConfiguredProducts.includes(p.key)
@@ -6917,7 +6917,7 @@ function CommandCenter() {
             <div style={{ fontSize:11, color:'#64748b', lineHeight:1.5 }}>Live GA4 traffic and behavior metrics for each RomyLabs product. SEO remains separate for organic search visibility; Sales remains separate for leads and demos.</div>
           </div>
           <ProductReportingSelector value={marketingProduct} onChange={setMarketingProduct} channel="marketing"
-            registryProducts={reportingProducts} marketingConnectedProducts={ga4LiveProducts} marketingBlockedProducts={ga4BlockedProducts} />
+            registryProducts={reportingProducts} marketingConnectedProducts={ga4LiveProducts} marketingConfiguredProducts={ga4EnabledProducts} marketingBlockedProducts={ga4BlockedProducts} />
           {ga4EnabledProducts.includes(marketingProduct) ? <>
           <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:20 }}>
             <div style={{ fontSize:11, color:'#475569' }}>
