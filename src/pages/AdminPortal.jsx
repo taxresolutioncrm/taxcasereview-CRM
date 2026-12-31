@@ -6910,7 +6910,7 @@ function CommandCenter() {
             <div style={{ fontSize:11, color:'#475569' }}>
               {ga4Data ? `Last synced: ${ga4Data.lastSync}` : 'Loading GA4 data…'}
             </div>
-            <button onClick={loadGA4} disabled={ga4Loading} style={{ ...S.btn('ghost'), fontSize:12, padding:'6px 16px' }}>
+            <button onClick={() => loadGA4()} disabled={ga4Loading} style={{ ...S.btn('ghost'), fontSize:12, padding:'6px 16px' }}>
               {ga4Loading ? '⟳ Syncing…' : '⟳ Refresh'}
             </button>
           </div>
