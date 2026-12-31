@@ -7062,14 +7062,15 @@ function CommandCenter() {
             const metrics=poolClarity?.metrics || poolClarity?.last_snapshot?.metrics
             const sessions=metrics?.sessions
             const apiStatus=poolClarity?.api_status || ''
-            const live=apiStatus==='live' && typeof sessions==='number' && sessions>0
+            const apiConnected=apiStatus==='live'
+            const live=apiConnected && typeof sessions==='number' && sessions>0
             const metric=(value)=>typeof value==='number' ? value.toLocaleString('en-US') : '—'
             return <section aria-label="PoolVerge Microsoft Clarity" style={CC.card({padding:'22px 24px',marginBottom:18})}>
               <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:12,flexWrap:'wrap'}}>
                 <span aria-hidden="true" style={{fontSize:16}}>🟣</span>
                 <strong style={{color:'#fff',fontSize:14,fontWeight:800}}>Microsoft Clarity · PoolVerge</strong>
-                <span style={{marginLeft:'auto',fontSize:10,fontWeight:700,padding:'3px 9px',borderRadius:10,background:live?'rgba(16,185,129,.15)':configured?'rgba(245,158,11,.12)':'rgba(100,116,139,.15)',color:live?'#10b981':configured?'#fbbf24':'#94a3b8'}}>
-                  {live?'Live sessions verified':configured?'Tracking installed':'Tracking not registered'}
+                <span style={{marginLeft:'auto',fontSize:10,fontWeight:700,padding:'3px 9px',borderRadius:10,background:apiConnected?'rgba(16,185,129,.15)':configured?'rgba(245,158,11,.12)':'rgba(100,116,139,.15)',color:apiConnected?'#10b981':configured?'#fbbf24':'#94a3b8'}}>
+                  {live?'Live sessions verified':apiConnected?'Analytics API connected':configured?'Tracking installed':'Tracking not registered'}
                 </span>
               </div>
               <p style={{fontSize:12,color:'#cbd5e1',lineHeight:1.7,margin:'10px 0 8px'}}>
