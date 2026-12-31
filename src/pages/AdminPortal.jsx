@@ -6439,9 +6439,9 @@ function CommandCenter() {
       } else if (syncResult?.ok && hasAuthoritativeTotals) {
         setGa4BlockedProducts(prev => prev.filter(id => id !== productId))
         setGa4LiveProducts(prev => prev.includes(productId) ? prev : [...prev, productId])
-      } else if (!hasAuthoritativeTotals) {
-        setGa4LiveProducts(prev => prev.filter(id => id !== productId))
       }
+      // No reporting rows is not an access failure. Keep the verified
+      // connection badge and show the no-data state in the panel instead.
       const lastSync = syncLog?.[0]
       if (!todayTotal) {
         setGa4Data({
