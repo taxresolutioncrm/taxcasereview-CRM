@@ -6401,6 +6401,9 @@ function CommandCenter() {
 
   async function loadGA4(productId = marketingProduct) {
     const requestId = ++ga4RequestRef.current
+    // Clear the previous product immediately. Never leave TaxRes KPIs visible
+    // while Restore Relay is loading or has no report rows.
+    setGa4Data(null)
     setGa4Loading(true)
     try {
       const { data: syncResult, error: syncInvokeError } = await supabase.functions.invoke('ga4-sync', { body: { product_id: productId } })
@@ -6447,12 +6450,10 @@ function CommandCenter() {
       // A Realtime-confirmed property can have zero standard rows while
       // Google processes the first daily report. That is processing, not failure.
       const lastSync = syncLog?.[0]
-      const processing = syncResult?.processing === true
-        || lastSync?.status === 'processing'
-        // A reachable property with no rows is a normal first-report state.
-        // Keep genuine invocation/access failures red, but do not call this
-        // connected-but-empty provider response an outage.
-        || (!syncProblem && syncResult?.ok !== false && lastSync?.status === 'no_data')
+      const processing = !accessBlocked
+        && !syncProblem
+        && syncResult?.ok === true
+        && (syncResult?.no_data === true || syncResult?.processing === true || lastSync?.status === 'processing' || lastSync?.status === 'no_data')
       if (!todayTotal) {
         setGa4Data({
           processing,
