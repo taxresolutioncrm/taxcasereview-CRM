@@ -5877,9 +5877,16 @@ function CommandCenter() {
     supabase.from('product_traffic_channels').select('product_id,status,tracking_id').eq('channel_key','ga4').then(({ data, error }) => {
       if (error) { setGa4EnabledProducts([]); setGa4LiveProducts([]); setGa4BlockedProducts([]); return }
       const rows = data || []
-      setGa4EnabledProducts(rows.filter(r => r.tracking_id && ['configured','connected','live','blocked'].includes(r.status)).map(r => r.product_id))
-      // A valid Data API connection remains connected even when the property has no rows yet.
-      setGa4LiveProducts(rows.filter(r => ['connected','live'].includes(r.status) && r.tracking_id).map(r => r.product_id))
+      setGa4EnabledProducts(prev => [...new Set([
+        ...prev,
+        ...rows.filter(r => r.tracking_id && ['configured','connected','live','blocked'].includes(r.status)).map(r => r.product_id),
+      ])])
+      // Preserve a verified runtime connection when the registry request
+      // finishes after GA4 sync and returns the older stored status.
+      setGa4LiveProducts(prev => [...new Set([
+        ...prev,
+        ...rows.filter(r => ['connected','live'].includes(r.status) && r.tracking_id).map(r => r.product_id),
+      ])])
       setGa4BlockedProducts(rows.filter(r => r.status === 'blocked' && r.tracking_id).map(r => r.product_id))
     })
     supabase.from('product_traffic_channels')
