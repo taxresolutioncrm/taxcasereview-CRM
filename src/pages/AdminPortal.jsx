@@ -6392,27 +6392,20 @@ function CommandCenter() {
     return () => { ++bingRequestRef.current }
   }, [tab, seoProduct])
 
-  async function loadGA4() {
+  async function loadGA4(productId = productId) {
     const requestId = ++ga4RequestRef.current
     setGa4Loading(true)
     try {
-      const { data: syncResult, error: syncInvokeError } = await supabase.functions.invoke('ga4-sync', { body: { product_id: marketingProduct } })
+      const { data: syncResult, error: syncInvokeError } = await supabase.functions.invoke('ga4-sync', { body: { product_id: productId } })
       if (requestId !== ga4RequestRef.current) return
       const syncProblem = syncInvokeError?.message || (syncResult?.ok === false ? syncResult?.error : '')
       const accessBlocked = syncResult?.access_blocked === true
-      if (accessBlocked) {
-        setGa4LiveProducts(prev => prev.filter(id => id !== marketingProduct))
-        setGa4BlockedProducts(prev => prev.includes(marketingProduct) ? prev : [...prev, marketingProduct])
-      } else if (syncResult?.ok) {
-        setGa4BlockedProducts(prev => prev.filter(id => id !== marketingProduct))
-        setGa4LiveProducts(prev => prev.includes(marketingProduct) ? prev : [...prev, marketingProduct])
-      }
 
       const utcToday = new Date().toISOString().slice(0,10)
       const [{ data: traffic, error: trafficError }, { data: pages, error: pagesError }, { data: syncLog, error: logError }] = await Promise.all([
-        supabase.from('marketing_ga4_traffic').select('*').eq('product_id', marketingProduct).gte('date', new Date(Date.now()-31*86400000).toISOString().slice(0,10)).order('date',{ascending:false}),
-        supabase.from('marketing_ga4_pages').select('*').eq('product_id', marketingProduct).gte('date', new Date(Date.now()-8*86400000).toISOString().slice(0,10)).order('date',{ascending:false}).order('sessions',{ascending:false}).limit(100),
-        supabase.from('marketing_sync_log').select('*').eq('product_id', marketingProduct).eq('source','ga4').order('synced_at',{ascending:false}).limit(1),
+        supabase.from('marketing_ga4_traffic').select('*').eq('product_id', productId).gte('date', new Date(Date.now()-31*86400000).toISOString().slice(0,10)).order('date',{ascending:false}),
+        supabase.from('marketing_ga4_pages').select('*').eq('product_id', productId).gte('date', new Date(Date.now()-8*86400000).toISOString().slice(0,10)).order('date',{ascending:false}).order('sessions',{ascending:false}).limit(100),
+        supabase.from('marketing_sync_log').select('*').eq('product_id', productId).eq('source','ga4').order('synced_at',{ascending:false}).limit(1),
       ])
 
       if (requestId !== ga4RequestRef.current) return
@@ -6426,7 +6419,26 @@ function CommandCenter() {
       const latestPageDate = (pages || []).reduce((latest, r) => (!latest || r.date > latest ? r.date : latest), '')
       const latestPages = (pages || []).filter(r => !latestPageDate || r.date === latestPageDate).slice(0, 10)
       const todayTotal = totalRows.find(r => r.date === reportingDate)
-      if (!todayTotal) throw new Error(syncProblem || 'No authoritative daily GA4 totals available; traffic and visitor totals cannot be verified.')
+      const hasAuthoritativeTotals = totalRows.length > 0
+      if (accessBlocked) {
+        setGa4LiveProducts(prev => prev.filter(id => id !== productId))
+        setGa4BlockedProducts(prev => prev.includes(productId) ? prev : [...prev, productId])
+      } else if (syncResult?.ok && hasAuthoritativeTotals) {
+        setGa4BlockedProducts(prev => prev.filter(id => id !== productId))
+        setGa4LiveProducts(prev => prev.includes(productId) ? prev : [...prev, productId])
+      } else if (!hasAuthoritativeTotals) {
+        setGa4LiveProducts(prev => prev.filter(id => id !== productId))
+      }
+      const lastSync = syncLog?.[0]
+      if (!todayTotal) {
+        setGa4Data({
+          error: syncProblem || lastSync?.error_msg || 'No authoritative daily GA4 totals available; traffic and visitor totals cannot be verified.',
+          lastSync: lastSync ? new Date(lastSync.synced_at).toLocaleTimeString() : 'never',
+          status: lastSync?.status || 'no_data',
+        })
+        setGa4Loading(false)
+        return
+      }
       const todayRows = channelRows.filter(r => r.date === reportingDate)
 
       const fallbackSessions = todayRows.reduce((sum,r)=>sum+Number(r.sessions||0),0)
@@ -6466,7 +6478,6 @@ function CommandCenter() {
         channels.push({ label:ch, pct:Math.round((count/totalCh)*100), color:COLORS[ch]||'#64748b' })
       }
 
-      const lastSync = syncLog?.[0]
       if (syncProblem && !todayTotal && todayRows.length===0) {
         setGa4Data({
           error: syncProblem,
