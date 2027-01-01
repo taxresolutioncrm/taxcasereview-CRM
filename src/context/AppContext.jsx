@@ -923,7 +923,7 @@ export function AppProvider({ children }) {
       if (data.plan_tier) setPlanTier(normalizePlanTier(data.plan_tier))
       const blocked = ['suspended', 'cancelled']
       if (blocked.includes(data.status)) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         // Show a clear message
         const msg = data.status === 'suspended'
           ? `Your account (${data.firm_name}) has been suspended. Please contact TaxRes CRM support at romy@taxrescrm.net.`
@@ -971,7 +971,7 @@ export function AppProvider({ children }) {
       return
     }
     if (!tenantId) {
-      await supabase.auth.signOut()
+      await supabase.auth.signOut({ scope: 'local' })
       setUser(null)
       setRole('Tax Associate')
       setEmployeeName('')
@@ -997,7 +997,7 @@ export function AppProvider({ children }) {
 
     if (data) {
       if (String(data.status || 'Active').toLowerCase() !== 'active') {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         setUser(null)
         setRole('Tax Associate')
         setEmployeeName('')
@@ -1012,7 +1012,7 @@ export function AppProvider({ children }) {
       setPerms(hasCustomPerms ? data : null)
     } else {
       // Missing employee membership is never an Admin authorization fallback.
-      await supabase.auth.signOut()
+      await supabase.auth.signOut({ scope: 'local' })
       setUser(null)
       setRole('View Only')
       setEmployeeName('')
@@ -1060,7 +1060,7 @@ export function AppProvider({ children }) {
   const login  = useCallback((u) => setUser(u), [])
   const logout = useCallback(async () => {
     clearFirmBrandingCache()
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     setUser(null)
     setRole('Tax Associate')
     setPerms(null)
