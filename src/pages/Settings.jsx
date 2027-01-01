@@ -423,7 +423,7 @@ export default function Settings() {
     setPw({ next: '', confirm: '' })
     if (new URLSearchParams(window.location.search).get('reset_password') === '1') {
       // Password reset/invite sessions are setup-only, not continuing CRM access.
-      await supabase.auth.signOut()
+      await supabase.auth.signOut({ scope: 'local' })
       window.location.replace('/login')
     }
   }
