@@ -509,7 +509,7 @@ function NashvilleCentralHostBoundary({ children }) {
           .ilike('email', user.email)
           .limit(1)
         if (!cancelled && !error && Array.isArray(data) && data.length > 0) {
-          try { await supabase.auth.signOut() } catch (_) {}
+          try { await supabase.auth.signOut({ scope: 'local' }) } catch (_) {}
           window.location.replace(NASHVILLE_LOGIN_URL)
           return
         }
@@ -549,7 +549,7 @@ function AdminGate() {
     // Purge that stale session and force the dedicated admin login instead.
     if (user && !isPlatformOwner(user.email)) {
       try { sessionStorage.removeItem('admin_impersonation') } catch (_) {}
-      supabase.auth.signOut().finally(() => navigate('/login', { replace: true }))
+      supabase.auth.signOut({ scope: 'local' }).finally(() => navigate('/login', { replace: true }))
       return
     }
 
@@ -701,7 +701,7 @@ export default function App() {
     const reset = () => {
       clearTimeout(timer)
       timer = setTimeout(async () => {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         window.location.href = '/'
       }, IDLE_MS)
     }
