@@ -211,7 +211,7 @@ export default function Login() {
     let cancelled = false
     ;(async () => {
       try {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         if (!cancelled) window.history.replaceState({}, '', '/login')
       } catch (_) {}
     })()
@@ -391,7 +391,7 @@ export default function Login() {
 
   async function cancelMfa(){
     setMfaPending(null);setMfaCode('');setError('')
-    try {await supabase.auth.signOut()} catch (_) {}
+    try {await supabase.auth.signOut({ scope: 'local' })} catch (_) {}
     window.history.replaceState({},'', '/login')
   }
 
@@ -435,7 +435,7 @@ export default function Login() {
       // the Admin Portal, even if a mobile browser autofills it.
       if (isAdminHost && !ownerLogin) {
         try { sessionStorage.removeItem('admin_impersonation') } catch (_) {}
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         setPassword('')
         setError('RomyLabs Admin access only. Use an authorized RomyLabs owner account.')
         return
