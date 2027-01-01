@@ -51,7 +51,7 @@ export default function AdminPortalGuard() {
     const logout = async () => {
       if (!active || resumeInProgress.current) return
       resumeInProgress.current = true
-      try { await supabase.auth.signOut() } catch (_) {}
+      try { await supabase.auth.signOut({ scope: 'local' }) } catch (_) {}
       sessionStorage.removeItem(KEY)
       if (active) window.location.replace('/login?reason=idle')
     }
