@@ -115,7 +115,13 @@ export default function Email() {
   const isNashville = myTenantId === NASHVILLE_TENANT_ID
   const isCloudCpaPlatformRelay = myTenantId === CLOUDCPA_TENANT_ID && !gmailConnected
   const isRomyLabsMailboxAdmin = ['info@romylabs.com','romy@romylabs.com','romy@taxrescrm.net','romy@taxcasereview.org'].includes(userEmailLower)
-  const centralMailboxOwner = isRomyLabsMailboxAdmin ? 'info@romylabs.com' : (user?.email || '')
+  const isTcrTenant = myTenantId === '61a89aef-0e7e-4ea2-b222-44ab2024655a'
+  // TCR's Gmail sync stores Romy's messages under her authenticated mailbox.
+  // Do not redirect the TCR inbox to the RomyLabs central mailbox: that makes
+  // the unread badge and visible list read from different owners (or hides the
+  // rows entirely behind tenant RLS). Other shared-tax tenants keep their
+  // existing central-mailbox behavior.
+  const centralMailboxOwner = isRomyLabsMailboxAdmin && !isTcrTenant ? 'info@romylabs.com' : (user?.email || '')
   const DEMO_TENANT_ID = 'a0000000-0000-0000-0000-000000000001'
   // Display-only tick — re-renders the "Synced Xs ago" text once a
   // second so it doesn't look frozen between real sync updates. Purely
