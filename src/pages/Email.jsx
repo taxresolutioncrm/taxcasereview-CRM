@@ -214,7 +214,7 @@ export default function Email() {
   // dozens of row events; debouncing collapses them into one exact recount.
   useEffect(() => {
     if (!user?.email) return
-    const owner = user.email
+    const owner = centralMailboxOwner || user.email
     const channel = supabase.channel(`email-folder-counts-rt-${owner}`)
       .on('postgres_changes', {
         event: '*', schema: 'public', table: 'emails', filter: `mailbox_owner=eq.${owner}`,
@@ -224,7 +224,7 @@ export default function Email() {
       if (countRefreshTimerRef.current) clearTimeout(countRefreshTimerRef.current)
       supabase.removeChannel(channel)
     }
-  }, [user?.email])
+  }, [user?.email, centralMailboxOwner])
 
   async function loadGmailConfig() {
     // gmail_client_id stays shared (the app's own OAuth registration, not a
@@ -290,7 +290,7 @@ export default function Email() {
     const queries = TRIAGE.map(t => {
       let q = supabase.from('emails')
         .select('id', { count: 'exact', head: true })
-        .eq('mailbox_owner', user.email)
+        .eq('mailbox_owner', centralMailboxOwner || user.email)
         .is('deleted_at', null)
         .not('is_read', 'is', true)
       if (t === 'Inbox') q = q.or('triage.eq.Inbox,triage.is.null')
